@@ -114,18 +114,25 @@ export async function createRestaurant(db: Db) {
 /** The owner's user id in an account's restaurant. */
 export const OWNER_ID = 'u_owner'
 
+/** For a restaurant made from a Virral hub business: the hub's owner id (usr_…) and time zone. */
+export interface NewRestaurant {
+  ownerId?: string
+  timezone?: string | null
+}
+
 /**
  * A new account's restaurant: no posts, channels or media, the account holder as owner, and the
  * sample's settings, starter caption templates and dynamic placeholders, without its demo hashtags,
  * signature, Wi-Fi placeholder and reviewers.
  */
-export function emptyRestaurant(id: string, name: string, ownerName: string): Db {
+export function emptyRestaurant(id: string, name: string, ownerName: string, opts: NewRestaurant = {}): Db {
   const seed = createSeed()
+  const ownerId = opts.ownerId || OWNER_ID
   return {
     ...seed,
-    currentUserId: OWNER_ID,
-    restaurant: { id, name: name || 'My restaurant', timezone: seed.restaurant.timezone, website: '', orderUrl: '', phone: '', address: '' },
-    users: [{ id: OWNER_ID, name: ownerName || 'Owner', role: 'owner', avatarHue: 0 }],
+    currentUserId: ownerId,
+    restaurant: { id, name: name || 'My restaurant', timezone: opts.timezone || seed.restaurant.timezone, website: '', orderUrl: '', phone: '', address: '' },
+    users: [{ id: ownerId, name: ownerName || 'Owner', role: 'owner', avatarHue: 0 }],
     accessLinks: [],
     connectCandidates: [],
     accounts: [],
@@ -148,13 +155,21 @@ export function emptyRestaurant(id: string, name: string, ownerName: string): Db
 }
 
 const known = new Set<string>()
+
+/** Whether a restaurant exists (a Virral hub business is only opened once the hub has sent it). */
+export async function restaurantExists(id: string): Promise<boolean> {
+  if (known.has(id)) return true
+  const exists = (await (await getStore()).revision(id)) !== null
+  if (exists) known.add(id)
+  return exists
+}
 const making = new Map<string, Promise<void>>()
 
 /**
  * Makes the account's restaurant on its first visit. Safe to call on every request: the page's
  * first calls arrive together, so they share one creation.
  */
-export function ensureRestaurant(id: string, name: string, ownerName: string): Promise<void> {
+export function ensureRestaurant(id: string, name: string, ownerName: string, opts: NewRestaurant = {}): Promise<void> {
   if (known.has(id)) return Promise.resolve()
   let p = making.get(id)
   if (!p) {
@@ -162,7 +177,7 @@ export function ensureRestaurant(id: string, name: string, ownerName: string): P
       const store = await getStore()
       if ((await store.revision(id)) === null) {
         try {
-          await store.save(id, null, emptyRestaurant(id, name, ownerName), 0)
+          await store.save(id, null, emptyRestaurant(id, name, ownerName, opts), 0)
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e // ConflictError: another server made it just now
         }

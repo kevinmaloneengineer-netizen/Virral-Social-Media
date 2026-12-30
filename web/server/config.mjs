@@ -68,6 +68,8 @@ export function loadConfig() {
       lanes: { light: int("LIGHT_JOB_CONCURRENCY", 3, 1, 8), scan: int("JOB_CONCURRENCY", 1, 1, 8), gpu: 1 },
       timeoutMs: int("JOB_TIMEOUT_MIN", 20, 1, 120) * 60_000,
     },
+    // Virral hub mode (server/hubAuth.mjs): on only when both are set; see hubConfig.
+    hub: hubConfig(env),
   };
   if (config.store !== "firestore" && config.store !== "memory") {
     throw new Error("Set FIREBASE_PROJECT_ID (Firestore) or STORE=memory (demo, data lost on restart).");
@@ -76,4 +78,20 @@ export function loadConfig() {
     throw new Error("GOCLAW_GATEWAY_TOKEN is not set (deploy/.env or env). Use GOCLAW_MOCK=1 to run without GoClaw.");
   }
   return config;
+}
+
+/**
+ * Virral hub mode: the hub signs people in and owns businesses (server/hubAuth.mjs). Off with neither
+ * HUB_URL nor HUB_SERVICE_SECRET (the app behaves as before); with only one of them the server refuses
+ * to start, so a half-made setup is never live.
+ */
+export function hubConfig(env) {
+  const url = (env.HUB_URL ?? "").trim().replace(/\/+$/, "");
+  const secret = (env.HUB_SERVICE_SECRET ?? "").trim();
+  if (!url && !secret) return null;
+  if (!url || !secret) throw new Error("Set both HUB_URL and HUB_SERVICE_SECRET for Virral hub mode, or neither.");
+  if (secret.length < 32) throw new Error("HUB_SERVICE_SECRET must be at least 32 characters.");
+  if (!/^https?:\/\/[^/\s]+/.test(url)) throw new Error("HUB_URL must be an http(s) address.");
+  const origins = (env.HUB_CORS_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean);
+  return { url, secret, origins };
 }

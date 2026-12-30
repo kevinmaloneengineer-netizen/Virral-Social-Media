@@ -27,7 +27,7 @@ export const restaurantOf = (user) => `acct_${String(user.id).replace(/[^\w-]/g,
 export async function createSocial({ db, prefix, dataDir, store = null, billing = null, fb = null, mailer = null, publicUrl = process.env.PUBLIC_URL ?? "" }) {
   const { configureSocial } = await import("./config.ts");
   configureSocial({ db, prefix: `${prefix}social_`, dataDir });
-  const [{ route }, { toRequest, sendResponse }, { attachSession }, { ensureRestaurant, withRestaurant, OWNER_ID }, { mediaFilePath }] = await Promise.all([
+  const [{ route }, { toRequest, sendResponse }, { attachSession }, { ensureRestaurant, restaurantExists, withRestaurant, OWNER_ID }, { mediaFilePath }] = await Promise.all([
     import("./routes.ts"),
     import("./node.ts"),
     import("./session.ts"),
@@ -44,6 +44,8 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
     mailer && store
       ? async (r, place, reviews) => {
           if (!mailer.enabled) return;
+          // Virral hub businesses: the owner's email lives in the hub (no user token here); the bell notice still shows.
+          if (r.startsWith("biz_")) return;
           const owner = store.listUsers().find((u) => !u.workspaceOf && restaurantOf(u) === r);
           if (!owner?.email || owner.disabled) return;
           const base = publicUrl.replace(/\/+$/, "");
@@ -134,6 +136,40 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
     }
   }
 
+  /**
+   * Virral hub step 1: a business the hub created (server/hubAuth.mjs readBusiness). Sent again, it keeps
+   * everything already there.
+   */
+  async function receiveBusiness({ businessId, name, timezone, ownerUserId, ownerName }) {
+    await ensureRestaurant(businessId, name, ownerName ?? "", { ownerId: ownerUserId, timezone });
+  }
+
+  /**
+   * /api/social/* for someone the Virral hub signed in (server/hubAuth.mjs identify): the business is the
+   * restaurant, the hub's user id is the person, the hub's role decides what they may do. No credits here
+   * (the hub charges them), and AI waits for the hub's /ai/run (step 2).
+   * @param {{ userId: string, businessId: string, role: "owner" | "manager" | "staff", name: string }} who
+   */
+  async function hubApi(req, res, next, who) {
+    try {
+      const r = who.businessId;
+      if (!(await restaurantExists(r))) return res.status(404).json({ error: "This business isn’t ready in AI Social Media yet. Try again in a minute.", code: "business_not_found" });
+      if (/^\/api\/social\/ai\//.test(req.path)) return res.status(503).json({ error: "AI isn’t available for this business yet.", code: "ai_unavailable" });
+      // The person in the restaurant's people list, with the hub's name and role. The restaurant's own
+      // owner stays its owner; other hub owners work as managers (one owner per restaurant here).
+      const key = `${who.name}|${who.role}`;
+      if (synced.get(`${r}/${who.userId}`) !== key) {
+        await withRestaurant(r, (core) => core.syncMember({ id: who.userId, name: who.name || "Team member", role: who.role === "staff" ? "staff" : "manager", avatarHue: hueOf(who.userId) }));
+        synced.set(`${r}/${who.userId}`, key);
+      }
+      const request = await toRequest(req);
+      attachSession(request, { r, u: who.userId, self: `http://127.0.0.1:${req.socket.localPort}` });
+      await sendResponse(await route(req.path, request), res);
+    } catch (e) {
+      next(e);
+    }
+  }
+
   /** /api/social/hooks/:platform/:action: removal and data deletion requests from Meta (public, signed by Meta). */
   async function hooks(req, res, next) {
     try {
@@ -187,5 +223,5 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
     setTimeout(run, 30_000).unref();
   }
 
-  return { api, media, hooks, startPublisher, refreshMetrics, refreshReviews, syncMember, removeMember };
+  return { api, hubApi, receiveBusiness, media, hooks, startPublisher, refreshMetrics, refreshReviews, syncMember, removeMember };
 }

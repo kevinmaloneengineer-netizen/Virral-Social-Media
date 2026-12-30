@@ -108,6 +108,10 @@ services:
       - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
       - STRIPE_CURRENCY=${STRIPE_CURRENCY:-usd}
       - PUBLIC_URL=${PUBLIC_URL:-}
+      # Virral hub mode: both or neither (see .env.example)
+      - HUB_URL=${HUB_URL:-}
+      - HUB_SERVICE_SECRET=${HUB_SERVICE_SECRET:-}
+      - HUB_CORS_ORIGINS=${HUB_CORS_ORIGINS:-}
       - JOB_CONCURRENCY=${JOB_CONCURRENCY:-2}
       # Firestore (firebase-admin). Service account JSON as one line, see deploy/README.md.
       - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID:?set FIREBASE_PROJECT_ID in deploy/.env}

@@ -55,6 +55,7 @@ import { cleanOccasions } from "./usDays.mjs";
 import { draftOf, handoffUrl, recentIdeas } from "./virral.mjs";
 import { runNews } from "./news.mjs";
 import { batchOf, signBatch, checkBatch } from "./socialBatch.mjs";
+import { createHubAuth, hubCors, readBusiness, HubAuthError } from "./hubAuth.mjs";
 
 const CLIENT_DIST = path.join(WEB_ROOT, "client", "dist");
 const LIBRARY_KINDS = new Set(["template", "saved"]);
@@ -1642,6 +1643,35 @@ export async function createApp(config, adapter) {
   app.get("/media/social/:restaurant/:file", social.media);
   // Meta's removal and data deletion callbacks: no Skipli sign-in, checked with the app secret.
   app.all("/api/social/hooks/:platform/:action", social.hooks);
+  // Virral hub mode (HUB_URL + HUB_SERVICE_SECRET): the hub sends businesses and signs people in. Before
+  // this app's own sign-in; requests without a hub token still go the old way below.
+  if (config.hub) {
+    const hub = createHubAuth(config.hub);
+    app.post("/internal/businesses", express.json({ limit: "16kb" }), async (req, res, next) => {
+      try {
+        if (!hub.checkSecret(req.get("x-service-secret"))) return res.status(401).json({ code: "unauthenticated" });
+        const business = readBusiness(req.body);
+        if (!business) return res.status(400).json({ code: "invalid_request" });
+        await social.receiveBusiness(business);
+        res.json({ ok: true });
+      } catch (e) {
+        next(e);
+      }
+    });
+    app.use("/api/social", hubCors(config.hub.origins));
+    app.all(/^\/api\/social\//, async (req, res, next) => {
+      if (!/^Bearer\s/i.test(req.headers.authorization ?? "")) return next();
+      res.set("Cache-Control", "no-store");
+      let who;
+      try {
+        who = await hub.identify(req);
+      } catch (e) {
+        if (e instanceof HubAuthError) return res.status(e.status).json({ error: e.message, code: e.code });
+        return next(e);
+      }
+      await social.hubApi(req, res, next, who);
+    });
+  }
   app.use(gate.middleware);
   /** A file of a shared result: its own, or one it shows from another run (a restyle keeps the first run's photos). */
   const sharedMedia = (req, jobId, file) => (req.sharedJobs ?? []).some((j) => j.id === jobId || JSON.stringify(j).includes(file));
