@@ -6,7 +6,9 @@ import { fold } from "../components/CommandPalette.tsx";
 import { ToolCard, ToolVideoModal, type CardTool } from "../components/ToolCard.tsx";
 import { useJobs } from "../context/JobsContext.tsx";
 import { ACTIVE, GOALS, skillById } from "../lib/constants.js";
+import { creditsFor, useCreditCosts } from "../lib/creditCosts.ts";
 import { translate } from "../lib/i18n.js";
+import { topTools } from "../lib/toolUsage.ts";
 import { GUIDE } from "../lib/skillGuide.js";
 import { CONTENT } from "../lib/routes.js";
 import { TOPICS } from "../lib/toolCatalog.js";
@@ -37,6 +39,7 @@ export default function ToolsPage() {
   const { jobs } = useJobs();
   const [topics, setTopics] = useState<string[]>([]);
   const [playing, setPlaying] = useState<CardTool | null>(null);
+  const costs = useCreditCosts();
   const goal = GOALS.some((g) => g.id === params.get("goal")) ? (params.get("goal") as string) : "";
   const q = params.get("q") ?? "";
   const set = (next: Record<string, string>) => {
@@ -55,6 +58,13 @@ export default function ToolsPage() {
     set({ goal: "", q: "" });
   };
   const running = (type: string) => jobs.filter((j) => j.type === type && ACTIVE.has(j.status)).length;
+  const card = ({ skill, topicTitle }: (typeof TOOLS)[number]): CardTool => {
+    const live = skill.type ? running(skill.type) : 0;
+    return { skill, topic: topicTitle, credits: creditsFor(costs, skill.type), badge: skill.status === "soon" ? "Coming soon" : live ? `${live} running` : undefined };
+  };
+  // The person's go-to tools, above everything while no filter or search is on.
+  const filtered = Boolean(needle || goal || topics.length);
+  const mine = filtered ? [] : topTools(jobs).map((id) => TOOLS.find((t) => t.skill.id === id)).filter((t) => t !== undefined);
 
   return (
     <div className="tc tc-app">
@@ -111,17 +121,28 @@ export default function ToolsPage() {
         </aside>
 
         {shown.length ? (
-          <ul className="tc-grid">
-            {shown.map(({ skill, topicTitle }) => {
-              const live = skill.type ? running(skill.type) : 0;
-              const badge = skill.status === "soon" ? "Coming soon" : live ? `${live} running` : undefined;
-              return (
-                <li key={skill.id}>
-                  <ToolCard tool={{ skill, topic: topicTitle, badge }} onPlay={setPlaying} />
+          <div className="tc-main">
+            {mine.length > 1 && (
+              <section className="tc-mine" aria-labelledby="tc-mine-title">
+                <h2 id="tc-mine-title">Your go-to tools</h2>
+                <ul className="tc-grid">
+                  {mine.map((t) => (
+                    <li key={t.skill.id}>
+                      <ToolCard tool={card(t)} onPlay={setPlaying} />
+                    </li>
+                  ))}
+                </ul>
+                <h2>All tools</h2>
+              </section>
+            )}
+            <ul className="tc-grid">
+              {shown.map((t) => (
+                <li key={t.skill.id}>
+                  <ToolCard tool={card(t)} onPlay={setPlaying} />
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          </div>
         ) : (
           <div className="tc-empty">
             <p>{q ? `No tools match “${q}”.` : "No tools match."}</p>

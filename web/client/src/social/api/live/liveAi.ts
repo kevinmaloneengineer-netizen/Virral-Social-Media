@@ -81,12 +81,12 @@ async function call<T>(action: string, body: unknown): Promise<T> {
   try {
     res = await fetch(`${import.meta.env.BASE_URL}api/social/ai/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   } catch {
-    throw new ApiError('Can’t reach Skipli AI. Check your connection and try again.', 'ai_offline')
+    throw new ApiError('Can’t reach Virral AI. Check your connection and try again.', 'ai_offline')
   }
   const data = await res.json().catch(() => ({}))
   // Out of credits (Write with AI, Plan week): the app offers the top-up page (components/Shell.tsx).
   if (res.status === 402) window.dispatchEvent(new CustomEvent('need-credits', { detail: data.error }))
-  if (!res.ok) throw new ApiError(data.error ?? 'Skipli AI is busy right now. Please try again in a moment.', res.status === 402 ? 'credits' : 'ai_error')
+  if (!res.ok) throw new ApiError(data.error ?? 'Virral AI is busy right now. Please try again in a moment.', res.status === 402 ? 'credits' : 'ai_error')
   return data as T
 }
 

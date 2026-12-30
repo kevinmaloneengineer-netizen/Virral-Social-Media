@@ -15,6 +15,7 @@ import { storeMediaFile, UPLOAD_LIMIT } from './data/media'
 import { facebookComments, GraphError, replyOnFacebook } from './meta/facebook'
 import { instagramComments, replyOnInstagram } from './meta/instagram'
 import { googleReviews, replyToGoogleReview } from './google/reviews'
+import { alertLowReviews } from './alerts'
 import { HttpError } from './google/oauth'
 import { replyOnThreads, threadsComments, ThreadsError } from './threads/threads'
 import { InsightsError, realAccountInsights } from './insights'
@@ -151,18 +152,20 @@ async function pullComments(request: Request, key: string, everyMs: number, post
     }),
     ...places.map(async (p) => {
       try {
-        return { postId: null, accountId: p.accountId, list: await googleReviews(s.r, p.externalAccountId) }
+        return { postId: null, accountId: p.accountId, name: p.name, list: await googleReviews(s.r, p.externalAccountId) }
       } catch (e) {
         return failed(p.accountId, 'reviews', e)
       }
     }),
   ])
   const got = found.filter((x) => x !== null)
-  if (got.length || expired.size)
-    await withRestaurant(s.r, (core) => {
-      got.forEach(({ postId, accountId, list }) => core.mergeLiveComments(postId, accountId, list))
-      expired.forEach((id) => core.markAccountExpired(id))
-    })
+  if (!got.length && !expired.size) return
+  const low = await withRestaurant(s.r, (core) => {
+    expired.forEach((id) => core.markAccountExpired(id))
+    return got.map((g) => ({ name: 'name' in g ? g.name : '', low: core.mergeLiveComments(g.postId, g.accountId, g.list).low }))
+  })
+  // A low review seen here first is mailed from here (the background read won't see it as new).
+  for (const l of low) await alertLowReviews(s.r, l.name, l.low)
 }
 
 /** A reply to a real comment goes to the platform first; only then is it saved here. */

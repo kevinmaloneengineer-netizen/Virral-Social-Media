@@ -58,7 +58,7 @@ function TemplatePicker({ value, onChange }: { value?: any; onChange: (...args: 
           <TemplateCard key={id} id={id} title={title} on={value === id} onPick={() => onChange(id)} />
         ))}
       </div>
-      <figure className="sticky top-[84px] m-0 grid gap-2.5 [@media(max-width:720px)]:static [@media(max-width:720px)]:[order:-1] [@media(max-width:720px)]:w-[min(260px,72%)] [@media(max-width:720px)]:justify-self-center [&_video]:block [&_video]:aspect-[9/16] [&_video]:w-full [&_video]:rounded-[22px] [&_video]:bg-[#111] [&_video]:object-cover [&_video]:shadow-[0_0_0_6px_#1c1a16,0_24px_48px_-20px_rgb(0_0_0/.55)]">
+      <figure className="sticky top-[148px] m-0 grid gap-2.5 [@media(max-width:720px)]:static [@media(max-width:720px)]:[order:-1] [@media(max-width:720px)]:w-[min(260px,72%)] [@media(max-width:720px)]:justify-self-center [&_video]:block [&_video]:aspect-[9/16] [&_video]:w-full [&_video]:rounded-[22px] [&_video]:bg-[#111] [&_video]:object-cover [&_video]:shadow-[0_0_0_6px_#1c1a16,0_24px_48px_-20px_rgb(0_0_0/.55)]">
         <video key={shown[0]} src={`${sampleOf(shown[0])}-hd.mp4?v=${SAMPLE_VERSION}`} poster={`${sampleOf(shown[0])}-hd.jpg?v=${SAMPLE_VERSION}`} muted loop playsInline autoPlay={!still} controls={still} aria-label={`Video mẫu: ${shown[1]}`} />
         <figcaption className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1 px-1 pt-1 pb-0 [&_b]:text-[15px] [&_small]:col-span-full [&_small]:text-[12.5px] [&_small]:leading-[1.4] [&_small]:text-(--muted)">
           <span className="flex-none rounded-full bg-(--tone-soft) px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-(--tone)">Video mẫu</span>

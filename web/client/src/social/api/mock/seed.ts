@@ -359,7 +359,7 @@ export function createSeed(now = new Date()): Db {
       requireApproval: true,
     },
     placeholders: [
-      { id: 'ph_1', key: 'restaurant_name', label: 'Restaurant name', type: 'dynamic', value: 'restaurant.name', description: 'Always matches your Skipli profile.' },
+      { id: 'ph_1', key: 'restaurant_name', label: 'Restaurant name', type: 'dynamic', value: 'restaurant.name', description: 'Always matches your Virral profile.' },
       { id: 'ph_2', key: 'order_link', label: 'Online ordering link', type: 'dynamic', value: 'restaurant.orderUrl', description: 'Sends people straight to Skipli Online Ordering.' },
       { id: 'ph_3', key: 'phone', label: 'Phone number', type: 'dynamic', value: 'restaurant.phone', description: '' },
       { id: 'ph_4', key: 'weekday', label: 'Weekday', type: 'dynamic', value: 'date.weekday', description: 'The day the post goes live.' },

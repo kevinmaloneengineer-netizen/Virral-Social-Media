@@ -3,9 +3,9 @@
  * Change here, plus the logo in virral-shared/Logo.tsx, to rebrand.
  */
 export const BRAND = {
-  product: 'Skipli',
+  product: 'Virral',
   app: 'Social Media',
   /** Full name used in sentences: "your access to … on Skipli Social". */
-  full: 'Skipli Social Media',
-  ai: 'Skipli AI',
+  full: 'Virral Social Media',
+  ai: 'Virral AI',
 } as const

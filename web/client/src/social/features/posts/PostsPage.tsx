@@ -20,7 +20,7 @@ type View = 'all' | 'drafts' | 'scheduled' | 'published' | 'problems'
 const VIEWS: Record<View, { label: string; statuses?: PostStatus[]; empty: string }> = {
   all: { label: 'All', empty: 'No posts yet' },
   drafts: { label: 'Drafts', statuses: ['draft'], empty: 'No drafts. Save a post as a draft to finish it later.' },
-  scheduled: { label: 'Scheduled', statuses: ['scheduled', 'paused'], empty: 'Nothing scheduled. Plan a few posts ahead and Skipli publishes them on time.' },
+  scheduled: { label: 'Scheduled', statuses: ['scheduled', 'paused'], empty: 'Nothing scheduled. Plan a few posts ahead and Virral publishes them on time.' },
   published: { label: 'Published', statuses: ['published'], empty: 'Nothing published yet.' },
   problems: { label: 'Needs attention', statuses: ['failed', 'expired', 'cancelled'], empty: 'No failed or expired posts. All good.' },
 }

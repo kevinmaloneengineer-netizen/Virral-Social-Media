@@ -95,7 +95,7 @@ export function SignInSection() {
           <Field label="Email">
             <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@restaurant.com" autoFocus />
           </Field>
-          <Field label="Password" hint="At least 8 characters. Already have a Skipli account with this email? Use its password.">
+          <Field label="Password" hint="At least 8 characters. Already have a Virral account with this email? Use its password.">
             <Input type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           {error && (

@@ -456,7 +456,7 @@ function AgendaList({
         <EmptyState
           icon={<CalendarDays className="size-5" />}
           title={filtered ? 'No posts match these filters' : 'Nothing planned this month'}
-          description={filtered ? 'Try removing a filter or pick another month.' : 'Plan a few posts ahead and Skipli will publish them on time.'}
+          description={filtered ? 'Try removing a filter or pick another month.' : 'Plan a few posts ahead and Virral will publish them on time.'}
           action={
             !filtered && (
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={onCreate}>

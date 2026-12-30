@@ -25,8 +25,16 @@ export async function openStore(adapter, { templates = [], cacheSize = 1000 } = 
   jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const stamp = now();
-  await adapter.seedOnce(templates.map((t) => ({ id: randomUUID(), kind: "template", tags: [], ...t, createdAt: stamp, updatedAt: stamp })));
+  await adapter.seedOnce(templates.map(({ was: _was, ...t }) => ({ id: randomUUID(), kind: "template", tags: [], ...t, createdAt: stamp, updatedAt: stamp })));
   const library = await adapter.loadLibrary(); // newest first
+  // Starter templates still in their first (Vietnamese) version and never edited move to the current one.
+  for (const item of library) {
+    const next = item.kind === "template" && item.updatedAt === item.createdAt && templates.find((t) => t.was && t.was === item.title);
+    if (!next) continue;
+    const { was: _was, ...fresh } = next;
+    Object.assign(item, fresh);
+    await adapter.saveItem(item);
+  }
   const schedule = await adapter.loadSchedule(); // small: one row per planned post
   const watch = (await adapter.loadWatch?.()) ?? []; // competitor channels to re-check
   const users = (await adapter.loadUsers?.()) ?? []; // customer accounts (ACCOUNTS=1)

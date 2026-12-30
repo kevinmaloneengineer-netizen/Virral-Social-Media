@@ -114,7 +114,7 @@ export function ImportPostsPage() {
         done++
       }
       toast.success(`${pluralize(done, 'post')} sent for approval. Approve them and they go out at their times.`)
-      if (uncopied) toast.info(`${pluralize(uncopied, 'photo')} couldn’t be copied to Skipli and still load from Skipli Content. Keep Skipli Content online until they’re published.`)
+      if (uncopied) toast.info(`${pluralize(uncopied, 'photo')} couldn’t be copied to Virral and still load from Skipli Content. Keep Skipli Content online until they’re published.`)
       navigate('/aisocialmedia/approvals')
     } catch (e) {
       toast.error(done ? `Added ${done} of ${picked.length}. ${errorMessage(e)}` : errorMessage(e))
@@ -258,7 +258,7 @@ function useBatch(run: string | null, token: string | null) {
   const [state, setState] = useState<{ data?: Batch; error?: string; loading: boolean }>({ loading: true })
   useEffect(() => {
     if (!run || !token) return setState({ loading: false, error: 'This link is missing its run or token. Open it again from Skipli Content.' })
-    if (!CONTENT_URL) return setState({ loading: false, error: 'Skipli doesn’t know where Skipli Content is yet (VITE_CONTENT_URL isn’t set).' })
+    if (!CONTENT_URL) return setState({ loading: false, error: 'Virral doesn’t know where Skipli Content is yet (VITE_CONTENT_URL isn’t set).' })
     const ctrl = new AbortController()
     fetch(`${CONTENT_URL}/api/content/runs/${encodeURIComponent(run)}/social-batch?token=${encodeURIComponent(token)}`, { signal: ctrl.signal, credentials: 'omit' })
       .then(async (res) => {

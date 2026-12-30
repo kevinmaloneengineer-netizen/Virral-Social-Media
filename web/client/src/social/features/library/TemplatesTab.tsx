@@ -196,7 +196,7 @@ function TemplateEditor({ template, defaultCategory, onClose }: { template: Capt
       onClose={onClose}
       size="lg"
       title={template ? 'Edit template' : 'New template'}
-      description="Use [brackets] for parts to fill in each time, and {{placeholders}} for details Skipli fills in for you."
+      description="Use [brackets] for parts to fill in each time, and {{placeholders}} for details Virral fills in for you."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>

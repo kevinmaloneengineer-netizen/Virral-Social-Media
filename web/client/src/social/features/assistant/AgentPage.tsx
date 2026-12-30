@@ -41,7 +41,7 @@ export function AgentPage() {
           <h2 className="mt-7 max-w-2xl text-[34px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
             What do you want to do today{firstName ? `, ${firstName}` : ''}?
           </h2>
-          <p className="mt-4 max-w-lg text-base text-ink-muted">Tell Skipli in plain words. It can write posts, save drafts and check what needs your attention.</p>
+          <p className="mt-4 max-w-lg text-base text-ink-muted">Tell Virral in plain words. It can write posts, save drafts and check what needs your attention.</p>
           <div className="mt-9 w-full max-w-2xl text-left">
             <ChatInput large autoFocus placeholder="e.g. Create a draft about Pho Friday" />
           </div>
@@ -73,7 +73,7 @@ export function AgentPage() {
             <ChatThread large />
           </div>
           <div className="sticky bottom-0 mx-auto w-full max-w-3xl space-y-2 bg-gradient-to-t from-canvas from-70% to-transparent pt-6 pb-4">
-            <ChatInput large autoFocus placeholder="Reply to Skipli…" />
+            <ChatInput large autoFocus placeholder="Reply to Virral…" />
             <PoweredBy />
           </div>
         </>

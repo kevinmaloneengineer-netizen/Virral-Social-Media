@@ -69,10 +69,10 @@ export function AppBell({ side = 'top' }: { side?: 'top' | 'bottom' }) {
 
   return (
     <span className="social-app contents">
-      <button ref={btn} type="button" aria-label={unread ? `${unread} new notifications` : 'Notifications'} title="Notifications" aria-expanded={!!pos} onClick={toggle} className="relative grid size-9 shrink-0 place-items-center rounded-lg text-ink-subtle hover:bg-sunken hover:text-ink">
+      <button ref={btn} type="button" aria-label={unread ? `${unread} new notifications` : 'Notifications'} title="Notifications" aria-expanded={!!pos} onClick={toggle} className="relative grid size-9 shrink-0 place-items-center rounded-lg border border-line text-ink-muted hover:bg-sunken hover:text-ink">
         <Bell size={18} />
         {unread > 0 && (
-          <span className="absolute top-0.5 right-0.5 flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] leading-4 font-semibold text-white">{unread > 9 ? '9+' : unread}</span>
+          <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] leading-4 font-semibold text-white">{unread > 9 ? '9+' : unread}</span>
         )}
       </button>
       {pos &&

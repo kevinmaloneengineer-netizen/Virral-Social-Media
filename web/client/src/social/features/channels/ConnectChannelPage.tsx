@@ -90,7 +90,7 @@ export function ConnectChannelPage() {
       <PageHeader
         crumbs={[{ label: 'Channels', to: '/aisocialmedia/channels' }, { label: 'Connect a channel' }]}
         title="Connect a channel"
-        description="You sign in with the platform itself. Skipli never sees or stores your password."
+        description="You sign in with the platform itself. Virral never sees or stores your password."
       />
 
       <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-2 text-[13px]">
@@ -140,7 +140,7 @@ export function ConnectChannelPage() {
           </div>
           <div className="mt-6 rounded-xl bg-canvas p-4">
             <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
-              <ShieldCheck className="size-4 text-success-600" /> Skipli will ask permission to
+              <ShieldCheck className="size-4 text-success-600" /> Virral will ask permission to
             </div>
             <ul className="space-y-1.5 text-sm text-ink-muted">
               {INFO[platform].permissions.map((p) => (

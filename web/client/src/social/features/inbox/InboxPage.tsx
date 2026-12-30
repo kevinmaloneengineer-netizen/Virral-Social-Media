@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Inbox, MessageCircle, Sparkles, Star } from 'lucide-react'
 import { useAccounts, useInbox, useInboxReply, usePosts, useSuggestReplies } from '@social/api/hooks'
 import type { Post, PostComment, SocialAccount } from '@social/api/types'
@@ -23,7 +23,14 @@ export function InboxPage() {
   const { data: items = [], isLoading } = useInbox()
   const { data: accounts = [] } = useAccounts()
   const { data: posts = [] } = usePosts()
-  const [view, setView] = useState<View>('open')
+  // ?comment=<id> (from a low review alert): show that one, scrolled to and marked.
+  const [params] = useSearchParams()
+  const focus = params.get('comment')
+  const [view, setView] = useState<View>(focus ? 'all' : 'open')
+  useEffect(() => {
+    if (!focus || isLoading) return
+    document.getElementById(`inbox-${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focus, isLoading])
 
   const match = (v: View) => (c: PostComment) => v === 'all' || (v === 'open' ? !c.reply : v === 'reviews' ? isReview(c) : !isReview(c))
   const list = items.filter(match(view))
@@ -72,7 +79,7 @@ export function InboxPage() {
       ) : (
         <ul className="space-y-3">
           {list.map((c) => (
-            <InboxItem key={c.id} item={c} account={accounts.find((a) => a.id === c.accountId)} post={posts.find((p) => p.id === c.postId)} />
+            <InboxItem key={c.id} item={c} focused={c.id === focus} account={accounts.find((a) => a.id === c.accountId)} post={posts.find((p) => p.id === c.postId)} />
           ))}
         </ul>
       )}
@@ -90,14 +97,14 @@ function Stars({ rating }: { rating: number }) {
   )
 }
 
-function InboxItem({ item, account, post }: { item: PostComment; account?: SocialAccount; post?: Post }) {
+function InboxItem({ item, account, post, focused = false }: { item: PostComment; account?: SocialAccount; post?: Post; focused?: boolean }) {
   const toast = useToast()
   const reply = useInboxReply()
   const suggest = useSuggestReplies()
   const [text, setText] = useState('')
   const [ideas, setIdeas] = useState<string[]>([])
   // The reply box opens on demand, so the list stays easy to scan.
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(focused)
   const review = isReview(item)
   const low = review && (item.rating ?? 5) <= 2
 
@@ -118,8 +125,8 @@ function InboxItem({ item, account, post }: { item: PostComment; account?: Socia
   }
 
   return (
-    <li>
-      <Card className={clsx('p-4', low && !item.reply && 'border-danger-600/30')}>
+    <li id={`inbox-${item.id}`}>
+      <Card className={clsx('p-4', low && !item.reply && 'border-danger-600/30', focused && 'ring-2 ring-brand-500/40')}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
           {account && <PlatformIcon platform={account.platform} className="size-4" />}
           <span className="font-semibold text-ink">{item.author}</span>

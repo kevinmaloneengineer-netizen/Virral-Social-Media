@@ -45,7 +45,7 @@ export function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        description="How Skipli writes, what every post includes, and who approves. Changes save automatically."
+        description="How Virral writes, what every post includes, and who approves. Changes save automatically."
         actions={
         <span className="flex h-9 items-center gap-1.5 text-[13px] text-ink-muted" aria-live="polite">
           {update.isPending ? (
@@ -228,7 +228,7 @@ function PlaceholdersSection({ settings }: { settings: Settings }) {
   return (
     <Panel
       title="Placeholders"
-      description="Type {{key}} in a caption and Skipli fills it in when the post is published."
+      description="Type {{key}} in a caption and Virral fills it in when the post is published."
       action={
         <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
           Add
@@ -330,7 +330,7 @@ function PlaceholderModal({ placeholder, all, onClose }: { placeholder: Placehol
             onChange={(type) => setV({ ...v, type, value: type === 'dynamic' ? DYNAMIC_SOURCES[0].value : '' })}
             options={[
               { value: 'static', label: 'Fixed text' },
-              { value: 'dynamic', label: 'From your Skipli info' },
+              { value: 'dynamic', label: 'From your Virral info' },
             ]}
           />
         </Field>

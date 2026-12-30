@@ -168,7 +168,7 @@ function TwoStep() {
         <form onSubmit={enable}>
           <p className={NOTE}>1. Mở ứng dụng xác thực (Google Authenticator, Authy, 1Password...) và quét mã QR này. 2. Nhập mã 6 số ứng dụng hiện ra cùng mật khẩu để bật.</p>
           <div className="mb-[18px] flex flex-wrap items-center gap-[22px] [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-[14px] [&_img]:border [&_img]:border-(--line) [&_img]:bg-white">
-            <img src={setup.qr} alt="Mã QR để thêm Skipli Social Media vào ứng dụng xác thực" width="220" height="220" />
+            <img src={setup.qr} alt="Mã QR để thêm Virral vào ứng dụng xác thực" width="220" height="220" />
             <p className={cx(NOTE_TEXT, "m-0 flex-[1_1_200px]")}>Không quét được? Nhập tay khoá này vào ứng dụng:<br /><code className="mt-1.5 inline-block [font:600_14px/1.5_ui-monospace,Menlo,monospace] tracking-[.04em] break-all text-(--ink)">{setup.secret.match(/.{1,4}/g).join(" ")}</code></p>
           </div>
           <div className="row">
@@ -192,7 +192,7 @@ function TwoStep() {
   );
 }
 
-/** Channels (Facebook, Instagram, Google…) are connected in one place: Skipli Social Media → Channels. */
+/** Channels (Facebook, Instagram, Google…) are connected in one place: Virral → Channels. */
 function FacebookPages() {
   const { hash } = useLocation();
   useEffect(() => {
@@ -201,7 +201,7 @@ function FacebookPages() {
   return (
     <section className={CARD} id="facebook">
       <h2>Kênh mạng xã hội</h2>
-      <p className={NOTE}>Facebook, Instagram, Google và các kênh khác giờ kết nối ở một chỗ: trang Kênh của Skipli Social Media. Fanpage bạn đã kết nối ở đây trước kia được chuyển sang đó tự động. Ở mọi kết quả viết bài, bấm Tạo bài đăng để chọn kênh và giờ đăng.</p>
+      <p className={NOTE}>Facebook, Instagram, Google và các kênh khác giờ kết nối ở một chỗ: trang Kênh của Virral. Fanpage bạn đã kết nối ở đây trước kia được chuyển sang đó tự động. Ở mọi kết quả viết bài, bấm Tạo bài đăng để chọn kênh và giờ đăng.</p>
       <Link className="btn primary" to="/aisocialmedia/channels">Mở trang Kênh</Link>
     </section>
   );

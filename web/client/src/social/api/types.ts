@@ -410,7 +410,7 @@ export interface Settings {
 }
 
 // ── Notifications ─────────────────────────────────────────────────────────
-export type NotificationType = 'approval_requested' | 'approved' | 'changes_requested' | 'publish_failed' | 'account_expired'
+export type NotificationType = 'approval_requested' | 'approved' | 'changes_requested' | 'publish_failed' | 'account_expired' | 'low_review'
 
 export interface AppNotification {
   id: ID
@@ -418,6 +418,8 @@ export interface AppNotification {
   message: string
   postId: ID | null
   accountId: ID | null
+  /** low_review: the review in the Inbox. */
+  commentId?: ID | null
   /** Recipient. null = everyone. */
   userId: ID | null
   at: ISODate

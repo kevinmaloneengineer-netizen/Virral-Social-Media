@@ -1,7 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import SkillArt from "../components/SkillArt.tsx";
+import { ToolCard, ToolVideoModal, type CardTool } from "../components/ToolCard.tsx";
 import { CATEGORIES } from "../lib/constants.js";
 import { translate } from "../lib/i18n.js";
 import { CATALOG, TOPICS } from "../lib/toolCatalog.js";
@@ -14,13 +13,15 @@ const haystack = (parts: string[]) => fold(parts.flatMap((p) => [p, translate(p)
 
 /**
  * /ai-social-media/tools: every tool in one catalog (opened from the navbar's "All 45 tools").
- * Search, one group at a time on the left, any number of topics; cards open the tool (guests sign in first).
+ * Search, one group at a time on the left, any number of topics; cards open the tool (guests sign in first),
+ * play a demo clip on hover, and ▶ opens the full tutorial (same cards as the Virral landing).
  * Local state only: this page is also copied into the shared landing site, which has no router hooks.
  */
 export default function ToolsCatalogPage() {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [topics, setTopics] = useState<string[]>([]);
+  const [playing, setPlaying] = useState<CardTool | null>(null);
 
   const needle = fold(q.trim());
 
@@ -117,14 +118,7 @@ export default function ToolsCatalogPage() {
           <ul className="tc-grid">
             {shown.map(({ skill, topic }) => (
               <li key={skill.id}>
-                <Link to={skill.path} className="tc-card" data-tone={skill.tone}>
-                  <SkillArt id={skill.id} />
-                  <div className="tc-card-body">
-                    <small>{topic.title}</small>
-                    <b>{skill.title}</b>
-                    <p>{skill.pitch}</p>
-                  </div>
-                </Link>
+                <ToolCard tool={{ skill, topic: topic.title }} onPlay={setPlaying} />
               </li>
             ))}
           </ul>
@@ -137,6 +131,7 @@ export default function ToolsCatalogPage() {
           </div>
         )}
       </div>
+      <ToolVideoModal tool={playing} onClose={() => setPlaying(null)} />
     </div>
   );
 }

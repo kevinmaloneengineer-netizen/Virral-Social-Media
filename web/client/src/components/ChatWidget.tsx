@@ -8,7 +8,7 @@ import Markdown from "./Markdown.tsx";
 import { Sparkles, X } from "lucide-react";
 
 const KEY = "assistant-chat";
-const HELLO = { role: "assistant", content: "Chào bạn! Mình là **Trợ lý Skipli**. Hỏi mình cách dùng công cụ nào, xin ý tưởng content, hoặc nhờ mình chạy giúp, ví dụ *\"quét kênh facebook.com/tenkenh\"*." };
+const HELLO = { role: "assistant", content: "Chào bạn! Mình là **Trợ lý Virral**. Hỏi mình cách dùng công cụ nào, xin ý tưởng content, hoặc nhờ mình chạy giúp, ví dụ *\"quét kênh facebook.com/tenkenh\"*." };
 
 function suggestions(path: string) {
   if (path.startsWith("/aisocialmedia/runs/")) return ["Tóm tắt kết quả này giúp mình", "Mình nên làm gì tiếp theo?", "Viết 3 bài từ kết quả này"];
@@ -107,17 +107,17 @@ export default function ChatWidget() {
 
   return (
     <>
-      {/* Virral shell (§2): one plain "Ask Skipli" launcher, no mascot or nudges. */}
-      <button type="button" className={open ? "vx-ask open" : "vx-ask"} onClick={() => setOpen((v) => !v)} aria-label={open ? "Đóng trợ lý" : "Hỏi Skipli"} aria-expanded={open}>
+      {/* Virral shell (§2): one plain "Ask Virral" launcher, no mascot or nudges. */}
+      <button type="button" className={open ? "vx-ask open" : "vx-ask"} onClick={() => setOpen((v) => !v)} aria-label={open ? "Đóng trợ lý" : "Hỏi Virral"} aria-expanded={open}>
         {open ? <X size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-        <span>{open ? "Đóng" : "Hỏi Skipli"}</span>
+        <span>{open ? "Đóng" : "Hỏi Virral"}</span>
       </button>
       {open && (
-        <section className="ai-panel" role="dialog" aria-label="Hỏi Skipli">
+        <section className="ai-panel" role="dialog" aria-label="Hỏi Virral">
           <header className="ai-head">
             <span className="ai-avatar"><Sparkles size={18} aria-hidden="true" /></span>
             <span className="ai-head-text">
-              <b>Hỏi Skipli</b>
+              <b>Hỏi Virral</b>
               <small>{busy ? "Đang suy nghĩ…" : "Hỏi về sản phẩm hoặc nhờ chạy công cụ"}</small>
             </span>
             <button type="button" className="ai-new" onClick={() => setMsgs([HELLO])} title="Cuộc trò chuyện mới">Mới</button>

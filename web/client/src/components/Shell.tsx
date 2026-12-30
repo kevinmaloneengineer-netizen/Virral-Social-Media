@@ -3,8 +3,8 @@ import type { ReactNode, RefObject } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowUpRight, BarChart3, BookOpen, Bot, CalendarDays, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, ClipboardCheck, Clock, FileText, Globe, Home,
-  Images, Inbox, LogOut, Megaphone, Menu, Moon, PenLine, Plug, Search, Settings, Shield, Sparkles, SquarePen, Sun, Telescope, Users, X, Zap,
+  ArrowUpRight, BarChart3, BookOpen, Bot, CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Globe, Home,
+  Images, Inbox, LogOut, Megaphone, Mail, Menu, Plug, Settings, Sparkles, Telescope, Users, X,
 } from "lucide-react";
 import { useJobs } from "../context/JobsContext.tsx";
 import { cx } from "../lib/cx.ts";
@@ -15,30 +15,24 @@ import { logout, useAuth } from "./AuthGate.tsx";
 import CommandPalette from "./CommandPalette.tsx";
 import ConfirmDialog from "./ConfirmDialog.tsx";
 import { useTheme } from "./NavExtras.tsx";
-import { Logo } from "../virral/shared/Logo.tsx";
-import { VIRRAL_APPS } from "../virral/shared/module.ts";
 const ChatWidget = lazy(() => import("./ChatWidget.tsx"));
-// Skipli Social's sidebar counts and notifications bell (lazy: Social's data layer stays out of the first download).
+// AI Social Media's sidebar counts and notifications bell (lazy: Social's data layer stays out of the first download).
 const SocialSideExtras = lazy(() => import("../social/app/SocialChrome.tsx"));
 const AppBell = lazy(() => import("../social/app/SocialChrome.tsx").then((m) => ({ default: m.AppBell })));
 type SocialCounts = Record<string, number>;
 
-/** Skipli Social's pages (src/social) inside this app: they bring their own AI chat, so Content's is hidden there. */
+/** AI Social Media's pages (src/social) inside this app: they bring their own AI chat, so Content's is hidden there. */
 const SOCIAL_PAGE = /^\/aisocialmedia\/(agent|calendar|posts|approvals|inbox|campaigns|media|insights|channels)(\/|$)/;
 export const isSocialPage = (path: string) =>
   path === CONTENT || path === `${CONTENT}/` || SOCIAL_PAGE.test(path) || (/^\/aisocialmedia\/settings\/[^/]/.test(path) && !/^\/aisocialmedia\/settings\/(usage|billing|account)$/.test(path));
 
-const COLLAPSE_KEY = "virral:sidebar";
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable);
 
 // Shared class lists. Buttons name font-sans because there is no preflight, so form controls don't inherit the font.
 /** Sidebar words in the UI language, worded like the pages they open (the page translator would pick generic ones). */
 const tr = (vi: string, en: string) => (getLang() === "en" ? en : vi);
 const ICON_BTN = "grid shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-subtle hover:bg-sunken hover:text-ink"; // + a size
-const LOGO = "size-7 rounded-lg object-cover";
-const POP = "absolute rounded-xl border border-line bg-surface";
-const ROW = "relative flex h-9 cursor-pointer items-center gap-2.5 rounded-lg border-0 py-0 text-left font-sans text-[14px] leading-[normal] font-medium no-underline";
-const MENU_ROW = "flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[14px] leading-[normal] font-medium text-ink no-underline hover:bg-sunken [&>svg]:text-ink-subtle";
+const ROW = "relative flex h-10 cursor-pointer items-center gap-3 rounded-lg border-0 py-0 text-left font-sans text-[15px] leading-[normal] no-underline";
 
 /** Close a popover on an outside click or Escape. */
 function useDismiss(open: boolean, setOpen: (open: boolean) => void, box: RefObject<HTMLElement | null>) {
@@ -81,15 +75,17 @@ function Item({ to, icon: Icon, label, active, badge = 0, collapsed }: NavItem &
       className={({ isActive }) =>
         cx(
           ROW,
-          collapsed ? "w-10 justify-center p-0" : "w-full px-2.5",
-          (active ?? isActive) ? "bg-brand-50 text-brand-700 [&>svg]:text-brand-600" : "bg-transparent text-ink-muted hover:bg-sunken hover:text-ink [&>svg]:text-ink-subtle",
+          collapsed ? "w-10 justify-center p-0" : "w-full px-3",
+          (active ?? isActive)
+            ? cx("bg-brand-50 font-medium text-brand-700 ring-1 ring-brand-100 [&>svg]:text-brand-600", !collapsed && "before:absolute before:top-2 before:bottom-2 before:-left-3 before:w-1 before:rounded-r before:bg-brand-600")
+            : "bg-transparent text-ink-muted hover:bg-sunken hover:text-ink",
         )
       }
     >
-      <Icon size={18} aria-hidden="true" />
+      <Icon size={19} aria-hidden="true" />
       <Label collapsed={collapsed} className="min-w-0 flex-1">{label}</Label>
       {badge > 0 && (
-        <i className={cx("h-[18px] min-w-[18px] rounded-full bg-brand-600 px-[5px] text-center text-[11px] leading-[18px] font-semibold text-white not-italic", collapsed && "absolute top-0.5 right-0")} aria-label={`${badge} mới`}>
+        <i className={cx("rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800 not-italic", collapsed && "absolute -top-1 -right-1 px-1.5 py-0")} aria-label={`${badge} mới`}>
           {badge > 9 ? "9+" : badge}
         </i>
       )}
@@ -97,95 +93,65 @@ function Item({ to, icon: Icon, label, active, badge = 0, collapsed }: NavItem &
   );
 }
 
-/** The Virral apps, in the shared order, without the old Skipli Social app. An app links out only when its address is set (VITE_WEBSITE_URL); otherwise "Sắp có". */
-const APP_ICONS: Record<string, typeof Globe> = { content: PenLine, website: Globe };
-const APPS = VIRRAL_APPS.filter((a) => a.id !== "social").map((a) => ({
-  name: a.id === "content" ? "Skipli Social Media" : a.name, // Content's full name only shows in the popover
-  icon: APP_ICONS[a.id] ?? Globe,
-  current: a.id === "content",
-  href: a.id === "content" ? null : (APP_URLS as Record<string, string | null>)[a.id] ?? null,
-}));
+/** The Virral services, as in the hub's service menu. One links out only when its address is set (VITE_WEBSITE_URL); otherwise "Coming soon". */
+const SERVICES = [
+  { name: "AI Website", icon: Globe, current: false, href: APP_URLS.website },
+  { name: "AI Social Media", icon: Megaphone, current: true, href: null },
+  { name: "AI Email & SMS", icon: Mail, current: false, href: null },
+];
 
-/**
- * App switcher (§2), as in Skipli Social: one trigger (logo, short name "Skipli Content", ⇅) and a 240px
- * popover with one line per app. Escape and outside click close it; Escape puts focus back on the trigger.
- */
-function AppSwitcher({ collapsed }: { collapsed?: boolean }) {
+/** A round initial for the business, like the hub's business logo. */
+function BusinessMark({ name, size = 24 }: { name: string; size?: number }) {
+  return (
+    <span className="grid shrink-0 place-items-center rounded-full bg-success-600 font-semibold text-white" style={{ width: size, height: size, fontSize: Math.round(size * 0.45) }} aria-hidden="true">
+      {name.trim().charAt(0).toUpperCase() || "V"}
+    </span>
+  );
+}
+
+/** "AI Social Media ▾" in the top bar: the Virral services, one line each (the hub's service dropdown). */
+function ServiceMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const { pathname } = useLocation();
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopImmediatePropagation(); // Escape closes this popover only, not the phone menu around it
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    const onDown = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("keydown", onKey, true); // capture: runs before the shell's own Escape handler
-    window.addEventListener("pointerdown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onDown);
-    };
-  }, [open]);
+  useDismiss(open, setOpen, box);
   return (
     <div className="relative min-w-0" ref={box}>
       <button
-        ref={trigger}
         type="button"
-        className={cx("flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent [font:inherit] whitespace-nowrap text-ink hover:bg-sunken", collapsed ? "p-1" : "-ml-1 py-1 pr-2 pl-1")}
+        className="flex cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1.5 font-sans text-[15px] font-medium whitespace-nowrap text-ink hover:bg-sunken"
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={tr("Đổi ứng dụng", "Switch app")}
         onClick={() => setOpen((v) => !v)}
-        title={collapsed ? "Skipli Social Media" : undefined}
       >
-        <Logo className={LOGO} size={28} />
-        {!collapsed && (
-          <>
-            <span className="text-[15px] leading-[1.25] font-semibold tracking-[-.015em] whitespace-nowrap" translate="no">Skipli Social Media</span>
-            <ChevronsUpDown size={16} className="shrink-0 text-ink-subtle" aria-hidden="true" />
-          </>
-        )}
+        AI Social Media
+        <ChevronDown size={15} className="text-ink-subtle" aria-hidden="true" />
       </button>
       {open && (
-        <div className={cx(POP, "top-[calc(100%+6px)] left-0 z-40 w-60 p-1 shadow-[0_8px_24px_rgb(28_25_23/.12)]")} role="menu">
-          <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-[.06em] text-ink-subtle uppercase">Ứng dụng Skipli</div>
-          {APPS.map(({ name, icon: Icon, current, href }) =>
-            href ? (
-              <a key={name} href={href} role="menuitem" className={cx(MENU_ROW, "text-ink-muted hover:text-ink")}>
-                <Icon size={16} className="shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate" translate="no">{name}</span>
-                <ArrowUpRight size={14} className="shrink-0" aria-hidden="true" />
-              </a>
+        <div className="absolute top-full left-0 z-40 mt-1.5 w-72 rounded-[14px] border border-line bg-surface p-1.5 shadow-lg" role="menu">
+          {SERVICES.map(({ name, icon: Icon, current, href }) => {
+            const tile = <span className={cx("grid size-7 shrink-0 place-items-center rounded-lg", current ? "bg-brand-600 text-white" : "bg-canvas text-ink-muted")}><Icon size={15} /></span>;
+            const row = "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-[14px] no-underline";
+            return href ? (
+              <a key={name} href={href} role="menuitem" className={cx(row, "text-ink hover:bg-sunken")}>{tile}<span className="min-w-0 flex-1 truncate">{name}</span><ArrowUpRight size={14} className="text-ink-subtle" /></a>
             ) : (
-              <div
-                key={name}
-                className={cx("flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px]", current ? "bg-sunken font-medium text-ink" : "text-ink-subtle")}
-                role="menuitem"
-                aria-disabled={!current}
-                aria-current={current || undefined}
-              >
-                <Icon size={16} className="shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate" translate="no">{name}</span>
-                {current ? <Check size={16} className="shrink-0 text-brand-600" aria-label="Đang dùng" /> : <small className="shrink-0 text-[11px] text-ink-subtle">Sắp có</small>}
+              <div key={name} role="menuitem" aria-disabled={!current} aria-current={current || undefined} className={cx(row, current ? "bg-brand-50 font-medium text-brand-700" : "cursor-default text-ink-muted")}>
+                {tile}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{name}</span>
+                  {!current && <span className="block truncate text-xs text-ink-subtle">Coming soon</span>}
+                </span>
+                {current && <Check size={16} className="text-brand-600" />}
               </div>
-            ),
-          )}
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-/** Footer: avatar, name and restaurant; opens the account menu (language, theme, credits, sign out). */
-function AccountMenu({ collapsed }: { collapsed?: boolean }) {
+/** The account button in the top bar: initials in a tomato ring, then a menu (settings, billing, theme, sign out). */
+function AccountMenu() {
   const { user } = useAuth();
   const { credits } = useJobs();
   const { dark, toggle } = useTheme();
@@ -195,34 +161,24 @@ function AccountMenu({ collapsed }: { collapsed?: boolean }) {
   if (!user) return null;
   const label = user.name || user.contact;
   const initials = label.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  const item = "block w-full cursor-pointer rounded-lg border-0 bg-transparent px-3 py-2 text-left font-sans text-[14px] text-ink no-underline hover:bg-sunken";
   return (
-    <div className="relative min-w-0 flex-1" ref={box}>
-      <button
-        type="button"
-        className={cx("flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent text-left [font:inherit] text-ink hover:bg-sunken", collapsed ? "p-1" : "px-2 py-1.5")}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        onClick={() => setOpen((v) => !v)}
-        title={collapsed ? label : undefined}
-      >
-        <span className="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-sunken text-[11.5px] font-semibold text-ink-muted" aria-hidden="true">{initials}</span>
-        <Label collapsed={collapsed} className="grid min-w-0 leading-[1.25]">
-          <b className="truncate text-[13px] font-semibold">{label}</b>
-          {user.restaurant && <small className="text-[12px] text-ink-subtle" translate="no">{user.restaurant}</small>}
-        </Label>
+    <div className="relative" ref={box}>
+      <button type="button" className="flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0" aria-expanded={open} aria-haspopup="menu" aria-label="Account" onClick={() => setOpen((v) => !v)}>
+        <span className="grid size-10 place-items-center rounded-full bg-brand-50 font-sans text-[14px] font-semibold text-brand-800 ring-1 ring-brand-200">{initials}</span>
+        <ChevronDown size={16} className="text-ink-subtle phone:hidden" />
       </button>
       {open && (
-        <div className={cx(POP, "bottom-[calc(100%+8px)] left-0 z-30 grid w-62 gap-0.5 p-1.5 shadow-[0_12px_32px_-12px_rgb(28_25_23/.25)]")} role="menu">
-          <div className="mb-1 grid border-b border-line px-2.5 pt-2 pb-2.5">
-            <b className="text-[14px] font-semibold">{label}</b>
-            <small className="text-[12px] font-normal text-ink-subtle">{user.contact}{user.role === "admin" ? " · Quản trị" : ""}</small>
+        <div className="absolute right-0 z-40 mt-2 w-60 rounded-[14px] border border-line bg-surface p-1.5 shadow-lg" role="menu">
+          <div className="px-3 py-2">
+            <p className="m-0 truncate text-[14px] font-medium">{label}</p>
+            <p className="m-0 truncate text-xs text-ink-subtle">{user.contact}{user.role === "admin" ? " · Admin" : ""}</p>
           </div>
-          <button type="button" role="menuitem" className={MENU_ROW} onClick={toggle}>{dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? "Giao diện sáng" : "Giao diện tối"}</button>
-          {typeof credits === "number" && (
-            <Link role="menuitem" className={MENU_ROW} to={`${CONTENT}/settings/billing`}><Zap size={16} />{credits} credit · Nạp thêm</Link>
-          )}
-          {user.role === "admin" && <Link role="menuitem" className={MENU_ROW} to={`${CONTENT}/admin`}><Shield size={16} />Quản lý tài khoản</Link>}
-          <button type="button" role="menuitem" className={MENU_ROW} onClick={logout}><LogOut size={16} />Đăng xuất</button>
+          <Link role="menuitem" className={item} to={`${CONTENT}/settings/account`}>Account settings</Link>
+          {typeof credits === "number" && <Link role="menuitem" className={item} to={`${CONTENT}/settings/billing`}>Billing · {credits} credits</Link>}
+          {user.role === "admin" && <Link role="menuitem" className={item} to={`${CONTENT}/admin`}>Manage accounts</Link>}
+          <button type="button" role="menuitem" className={item} onClick={toggle}>{dark ? "Light theme" : "Dark theme"}</button>
+          <button type="button" role="menuitem" className={cx(item, "text-red-600 hover:bg-red-50")} onClick={logout}>Sign out</button>
         </div>
       )}
     </div>
@@ -230,11 +186,31 @@ function AccountMenu({ collapsed }: { collapsed?: boolean }) {
 }
 
 /** The sidebar column, as a sticky rail on wide screens or inside the phone drawer. `vx-side` stays as a hook for the bell's CSS. */
-const SIDE = "vx-side flex flex-col gap-1.5 *:shrink-0 border-r border-line bg-surface pt-3.5 pb-3";
+const SIDE = "vx-side flex flex-col *:shrink-0 border-r border-line bg-surface";
 const SCROLL = "overflow-x-hidden overflow-y-auto";
 
-function Sidebar({ collapsed = false, inDrawer = false, onCollapse, onSearch }: { collapsed?: boolean; inDrawer?: boolean; onCollapse: () => void; onSearch: () => void }) {
+/** Credits left, at the foot of the sidebar like the hub's meter (metered accounts only). The bar fills against the 20 sign-up credits. */
+function CreditsMeter() {
+  const { credits } = useJobs();
+  if (typeof credits !== "number") return null;
+  const pct = Math.max(4, Math.min(100, (credits / 20) * 100));
+  return (
+    <Link to={`${CONTENT}/settings/billing`} className="mt-auto block border-t border-line bg-canvas/60 px-5 py-4 text-ink no-underline hover:bg-sunken">
+      <span className="flex items-center justify-between text-[14px]">
+        <span className="text-ink-muted">Credits</span>
+        <span className="font-medium tabular-nums">{credits} left</span>
+      </span>
+      <span className="mt-2 block h-1.5 rounded-full bg-line">
+        <span className={cx("block h-full rounded-full", credits < 5 ? "bg-amber-500" : "bg-brand-500")} style={{ width: `${pct}%` }} />
+      </span>
+    </Link>
+  );
+}
+
+function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   const { pathname, search } = useLocation();
+  const { user } = useAuth();
+  const business = user?.restaurant || user?.name || "Your business";
   const { notices } = useJobs();
   const [counts, setCounts] = useState<SocialCounts>({});
   // On a tool page the sidebar follows the tool's goal: research and review tools light "Nghiên cứu"
@@ -245,7 +221,7 @@ function Sidebar({ collapsed = false, inDrawer = false, onCollapse, onSearch }: 
   const onTools = pathname.startsWith(`${CONTENT}/tools`);
   const under = (p: string) => pathname === `${CONTENT}/${p}` || pathname.startsWith(`${CONTENT}/${p}/`);
   const unread = notices.filter((n) => !n.read).length; // runs that finished and are not opened yet
-  // Skipli Social Media: Content's tools and Skipli Social's pages, one sidebar (as in the Figma design).
+  // Virral: Content's tools and AI Social Media's pages, one sidebar (as in the Figma design).
   const groups: { label?: string; items: NavItem[] }[] = [
     {
       items: [
@@ -288,52 +264,28 @@ function Sidebar({ collapsed = false, inDrawer = false, onCollapse, onSearch }: 
       ],
     },
   ];
-  const collapseLabel = collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên";
   return (
     <>
-      {/* top row: 64px tall, 16px from the left edge, 8px from the right (the sidebar pads 14px 12px) */}
-      <div className={cx("flex items-center", collapsed ? "mb-2 flex-col justify-center gap-2" : "-mt-3.5 mr-[-4px] mb-0.5 ml-1 h-16 justify-between gap-1")}>
-        <AppSwitcher collapsed={collapsed} />
-        {!inDrawer && (
-          <button type="button" className={cx(ICON_BTN, "size-9", !collapsed && "ml-auto")} onClick={onCollapse} aria-label={collapseLabel} title={collapseLabel}>
-            {collapsed ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
-          </button>
-        )}
-      </div>
-      <Link
-        className={cx(
-          "mb-1 inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-600 font-sans text-[14px] leading-[normal] font-medium text-white no-underline hover:border-brand-700 hover:bg-brand-700",
-          collapsed ? "w-10 p-0" : "w-full px-3.5",
-        )}
-        to={`${CONTENT}/posts/new`}
-        title={collapsed ? tr("Bài đăng mới", "New post") : undefined}
-      >
-        <SquarePen size={16} aria-hidden="true" />
-        <Label collapsed={collapsed}>{tr("Bài đăng mới", "New post")}</Label>
-      </Link>
-      <button
-        type="button"
-        className={cx(ROW, "bg-transparent text-ink-muted hover:bg-sunken hover:text-ink [&>svg]:text-ink-subtle", collapsed ? "w-10 justify-center p-0" : "w-full px-2.5")}
-        onClick={onSearch}
-        title={collapsed ? "Tìm nhanh" : undefined}
-      >
-        <Search size={18} aria-hidden="true" />
-        <Label collapsed={collapsed} className="min-w-0 flex-1">Tìm nhanh</Label>
-        {!collapsed && <kbd className="min-w-0 shrink-0 truncate rounded-[5px] border border-line px-[5px] py-px font-sans text-[11px] font-medium text-ink-subtle">⌘K</kbd>}
-      </button>
-      <nav className="mt-2 grid gap-3.5" aria-label="Điều hướng">
+      {!collapsed && (
+        // The business you're working on, in the hub's card (no business dashboard here, so it isn't a way out).
+        <div className="mx-4 mt-4 mb-1 flex items-center gap-3 rounded-[14px] border border-line bg-surface p-2 pl-3 shadow-sm">
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block text-[11px] font-medium tracking-wide text-ink-subtle uppercase">Business</span>
+            <span className="block truncate text-[14.5px] font-semibold" translate="no">{business}</span>
+          </span>
+          <BusinessMark name={business} size={26} />
+        </div>
+      )}
+      <nav className={cx("flex-1 pt-3 pb-4", collapsed ? "px-2.5" : "px-3")} aria-label="Navigation">
         {groups.map((g, i) => (
-          <div key={i} className={cx("grid gap-0.5", collapsed && "justify-items-center", collapsed && i > 0 && "border-t border-line pt-3")}>
-            {g.label && <Label collapsed={collapsed} className="px-2.5 pb-1 text-[11px] font-semibold tracking-[.06em] text-ink-subtle uppercase">{g.label}</Label>}
+          // No headings: groups are split by a thin line, as in the hub.
+          <div key={i} role="group" aria-label={g.label} className={cx("grid gap-0.5", collapsed && "justify-items-center", i > 0 ? "mt-3 border-t border-line pt-3" : "mt-2")}>
             {g.items.map((it) => <Item key={it.label} {...it} collapsed={collapsed} />)}
           </div>
         ))}
       </nav>
-      {/* `vx-side-foot` stays as a hook for the bell's CSS */}
-      <div className={cx("vx-side-foot mt-auto flex items-center gap-1.5 border-t border-line pt-2.5", collapsed && "flex-col")}>
-        <AccountMenu collapsed={collapsed} />
-        <Suspense fallback={null}><SocialSideExtras onCounts={setCounts} /><AppBell /></Suspense>
-      </div>
+      {!collapsed && <CreditsMeter />}
+      <Suspense fallback={null}><SocialSideExtras onCounts={setCounts} /></Suspense>
     </>
   );
 }
@@ -347,17 +299,13 @@ export default function Shell() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { toggle } = useTheme();
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(COLLAPSE_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const collapsed = false; // the hub has no collapsed rail
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   const [needCredits, setNeedCredits] = useState<string | null>(null);
-  const teamMember = !!useAuth().user?.team;
+  const { user } = useAuth();
+  const teamMember = !!user?.team;
+  const business = user?.restaurant || user?.name || "Your business";
   const closePalette = useCallback(() => setPalette(false), []);
 
   useEffect(() => {
@@ -386,49 +334,56 @@ export default function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [palette, navigate]);
 
-  function collapse() {
-    setCollapsed((v) => {
-      try {
-        localStorage.setItem(COLLAPSE_KEY, v ? "0" : "1");
-      } catch {
-        /* storage blocked */
-      }
-      return !v;
-    });
-  }
+
 
   return (
-    <div className={cx("vx grid min-h-dvh phone:grid-cols-[minmax(0,1fr)] phone:grid-rows-[auto_1fr]", collapsed ? "grid-cols-[64px_minmax(0,1fr)]" : "grid-cols-[256px_minmax(0,1fr)]")}>
-      <header className="vx-topbar sticky top-0 z-20 hidden h-14 items-center justify-between gap-2 border-b border-line bg-surface px-2 phone:flex">
-        <button type="button" className={cx(ICON_BTN, "size-8")} onClick={() => setDrawer(true)} aria-label="Mở menu" aria-expanded={drawer}>
+    <div className="vx min-h-dvh">
+      {/* The hub's top bar: Virral > business > AI Social Media ▾, then notifications, account and sign out. */}
+      <header className="vx-topbar sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-5 phone:px-2">
+        <button type="button" className={cx(ICON_BTN, "hidden size-9 phone:grid")} onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer}>
           <Menu size={20} />
         </button>
-        <Link className="inline-flex items-center gap-2.5 text-[15px] font-semibold tracking-[-.01em] text-ink no-underline" to={CONTENT}>
-          <Logo className={LOGO} size={28} />
-          <span translate="no">Skipli Social Media</span>
+        <Link to={CONTENT} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[15px] font-medium text-ink no-underline hover:bg-sunken">
+          <span className="grid size-9 place-items-center rounded-xl bg-brand-600 text-white"><Megaphone size={19} aria-hidden="true" /></span>
+          <span translate="no">Virral</span>
         </Link>
-        <Suspense fallback={null}><AppBell side="bottom" /></Suspense>
+        <ChevronRight size={16} className="shrink-0 text-ink-subtle phone:hidden" aria-hidden="true" />
+        <span className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-[15px] font-medium phone:hidden" translate="no">
+          <BusinessMark name={business} />
+          <span className="truncate">{business}</span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-ink-subtle phone:hidden" aria-hidden="true" />
+        <span className="phone:hidden"><ServiceMenu /></span>
+        <div className="ml-auto flex items-center gap-2">
+          <Suspense fallback={null}><AppBell side="bottom" /></Suspense>
+          <AccountMenu />
+          <button type="button" className="grid size-9 cursor-pointer place-items-center rounded-lg border border-line bg-transparent text-ink-muted hover:bg-sunken phone:hidden" onClick={logout} aria-label="Sign out" title="Sign out">
+            <LogOut size={16} />
+          </button>
+        </div>
       </header>
-      {/* The collapsed rail doesn't scroll, so its menus can open over the page instead of being cut off at 64px. */}
-      <aside className={cx(SIDE, "sticky top-0 h-dvh phone:hidden", collapsed ? "z-10 items-center overflow-visible px-2.5" : cx(SCROLL, "px-3"))} aria-label="Thanh bên">
-        <Sidebar collapsed={collapsed} onCollapse={collapse} onSearch={() => setPalette(true)} />
-      </aside>
-      {drawer && (
-        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="absolute inset-0 bg-[rgb(28_25_23/.4)]" onClick={() => setDrawer(false)} />
-          <aside className={cx(SIDE, SCROLL, "absolute inset-y-0 left-0 h-full w-[min(288px,86vw)] px-3 shadow-[8px_0_32px_-12px_rgb(28_25_23/.4)]")}>
-            <button type="button" className={cx(ICON_BTN, "absolute top-3.5 right-2.5 z-1 size-8")} onClick={() => setDrawer(false)} aria-label="Đóng menu"><X size={18} /></button>
-            <Sidebar inDrawer onCollapse={() => setDrawer(false)} onSearch={() => { setDrawer(false); setPalette(true); }} />
-          </aside>
-        </div>
-      )}
-      <main className="min-w-0">
-        <div className="mx-auto max-w-[1240px] px-8 pt-8 pb-24 phone:px-4 phone:pt-5">
-          <Suspense fallback={<div className="page-loading" aria-label="Đang tải" />}>
-            <Outlet />
-          </Suspense>
-        </div>
-      </main>
+      <div className={cx("grid phone:grid-cols-[minmax(0,1fr)]", collapsed ? "grid-cols-[72px_minmax(0,1fr)]" : "grid-cols-[280px_minmax(0,1fr)]")}>
+        {/* The collapsed rail doesn't scroll, so its tooltips can open over the page. */}
+        <aside className={cx(SIDE, "sticky top-14 h-[calc(100dvh-3.5rem)] phone:hidden", collapsed ? "z-10 items-stretch overflow-visible" : SCROLL)} aria-label="Sidebar">
+          <Sidebar collapsed={collapsed} />
+        </aside>
+        {drawer && (
+          <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Menu">
+            <div className="absolute inset-0 bg-[rgb(28_25_23/.4)]" onClick={() => setDrawer(false)} />
+            <aside className={cx(SIDE, SCROLL, "absolute inset-y-0 left-0 h-full w-[min(288px,86vw)] pt-10 shadow-[8px_0_32px_-12px_rgb(28_25_23/.4)]")}>
+              <button type="button" className={cx(ICON_BTN, "absolute top-2 right-2.5 z-1 size-8")} onClick={() => setDrawer(false)} aria-label="Close menu"><X size={18} /></button>
+              <Sidebar />
+            </aside>
+          </div>
+        )}
+        <main className="min-w-0">
+          <div className="px-8 pt-7 pb-24 phone:px-4 phone:pt-5">
+            <Suspense fallback={<div className="page-loading" aria-label="Loading" />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </main>
+      </div>
       {!isSocialPage(pathname) && <Suspense fallback={null}><ChatWidget /></Suspense>}
       <CommandPalette open={palette} onClose={closePalette} onToggleTheme={toggle} />
       {needCredits && (

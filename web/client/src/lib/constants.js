@@ -378,7 +378,7 @@ export const SKILLS = [
     tone: "blue",
     title: "Tin tức hôm nay",
     short: "Tin tức",
-    pitch: "Chọn 1 đến 5 tin thế giới lớn nhất 24 giờ qua, đối chiếu ít nhất 2 nguồn, viết caption và làm ảnh, rồi gửi sang Skipli Social.",
+    pitch: "Chọn 1 đến 5 tin thế giới lớn nhất 24 giờ qua, đối chiếu ít nhất 2 nguồn, viết caption và làm ảnh, rồi gửi sang AI Social Media.",
     eta: "3 đến 8 phút",
     etaLong: "Thường 3 đến 8 phút: AI đọc và đối chiếu từng bài báo.",
   },
@@ -565,7 +565,7 @@ export const TONES = ["Chuyên gia, đáng tin", "Hài hước, bắt trend", "T
 /** @type {Record<string, string>} */
 export const CLONE_PLATFORMS = { facebook: "Facebook", threads: "Threads", tiktok: "Video ngắn" };
 
-/** Tools whose job moved to Skipli Social or the shared shell (VIRRAL spec §2.1): not listed as Content tools. */
+/** Tools whose job moved to AI Social Media or the shared shell (VIRRAL spec §2.1): not listed as Content tools. */
 export const NOT_CONTENT_TOOLS = new Set(["schedule", "inbox", "review", "library", "combos"]);
 
 /** /content/tools tabs, grouped by what the owner wants to get done (VIRRAL spec §3). */

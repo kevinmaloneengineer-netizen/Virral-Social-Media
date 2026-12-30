@@ -92,7 +92,7 @@ export const PANEL = "grid min-w-0 content-start rounded-xl border border-(--lin
 
 // Free design tools (menu board, banner): the form on the left, a sticky preview on the right.
 export const TOOL_LAYOUT = "grid grid-cols-[minmax(0,1fr)_minmax(320px,430px)] [align-items:start] gap-[18px] mid:grid-cols-[1fr]";
-export const TOOL_PREVIEW = "sticky top-[84px] grid gap-3 rounded-[22px] border border-(--line) bg-(--surface) p-4 mid:static";
+export const TOOL_PREVIEW = "sticky top-[148px] grid gap-3 rounded-[22px] border border-(--line) bg-(--surface) p-4 mid:static";
 
 /** Round colour swatches (menu board, QR code) and the "+" picker after them. */
 export const COLOR_ROW = "flex flex-wrap items-center gap-2.5";

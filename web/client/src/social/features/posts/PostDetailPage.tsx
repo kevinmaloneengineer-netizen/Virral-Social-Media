@@ -102,7 +102,7 @@ function PostDetails({ post }: { post: Post }) {
       onError: fail,
     })
   const remove = async () => {
-    if (await confirm({ title: 'Delete this post?', message: 'It will be removed from Skipli. Posts already live on social media stay there.', confirmLabel: 'Delete', danger: true }))
+    if (await confirm({ title: 'Delete this post?', message: 'It will be removed from Virral. Posts already live on social media stay there.', confirmLabel: 'Delete', danger: true }))
       actions.remove.mutate(post.id, { onSuccess: () => (toast.success('Post deleted'), navigate('/aisocialmedia/posts')), onError: fail })
   }
 
@@ -208,7 +208,7 @@ function PostDetails({ post }: { post: Post }) {
           </Card>
         </div>
 
-        <aside className="min-w-0 lg:sticky lg:top-8">
+        <aside className="min-w-0 lg:sticky lg:top-[148px]">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-[13px] font-semibold text-ink-muted">Preview</h2>
           </div>

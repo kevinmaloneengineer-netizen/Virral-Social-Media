@@ -6,7 +6,7 @@ import { fetchReviews } from "./sources/maps.mjs";
 import { apifyReviewsEnabled, fetchReviewsApify } from "./sources/mapsApify.mjs";
 import { findVideos } from "./sources/tiktok.mjs";
 import { fetchInstagramPosts, fetchYelpReviews, socialEnabled } from "./sources/socialApify.mjs";
-import { complete, directEnabled } from "./llm.mjs";
+import { complete, directEnabled, watchEnabled } from "./llm.mjs";
 import { watchReel } from "./watch.mjs";
 import { safeFetch } from "./safeFetch.mjs";
 import { reelLine, runScript, threadLine } from "./scanners.mjs";
@@ -27,7 +27,7 @@ async function tiktokPrompt(input, { setPhase, signal }) {
   const { scanned, videos } = await findVideos({ keywords: input.keywords, profiles: input.profiles, limit: input.top, signal, onProgress: setPhase });
   if (!videos.length) throw new Error("Không tìm thấy video TikTok nào cho từ khoá này. Thử từ khoá khác hoặc tên tài khoản.");
   const line = (v, i) => `${i + 1}. ${v.url}\n   views ${fmt(v.views)} · likes ${fmt(v.likes)} · comments ${fmt(v.comments)} · shares ${fmt(v.shares)} · saves ${fmt(v.saves)} · ${v.duration}s · ${v.createdAt} · @${v.author}${v.music ? ` · âm thanh: ${v.music.slice(0, 60)}` : ""}\n   caption: ${v.desc.slice(0, 200)}`;
-  const { notes, log } = directEnabled() ? await watchAll(videos.map((v, i) => ({ url: v.url, line: line(v, i) })), { setPhase, signal, label: "video" }) : { notes: videos.map(line), log: [] };
+  const { notes, log } = watchEnabled() ? await watchAll(videos.map((v, i) => ({ url: v.url, line: line(v, i) })), { setPhase, signal, label: "video" }) : { notes: videos.map(line), log: [] };
   await setPhase(`Đã xem ${videos.length} video, AI đang phân tích…`);
   const target = [...input.keywords.map((k) => `"${k}"`), ...input.profiles].join(", ");
   return {
@@ -99,7 +99,7 @@ async function campaignPrompt(job, { setPhase, signal }) {
   const data = await runScript("fb-reel-reader", "list_reels.py", [url, "--count", "30", "--stats", "--budget", SCAN_BUDGET, "--limit", "10"], { signal });
   const reels = (data.reels ?? []).slice(0, 3);
   if (!reels.length) throw new Error("Không đọc được reel nào của kênh đối thủ. Kiểm tra lại link fanpage.");
-  const { notes, log } = directEnabled()
+  const { notes, log } = watchEnabled()
     ? await watchAll(reels.map((r, k) => ({ url: r.url, line: reelLine(r, k, 160) })), { setPhase: (p) => setPhase(`Bước 2/3: ${p}`), signal })
     : { notes: reels.map((r, k) => reelLine(r, k, 300)), log: [] };
   await setPhase("Bước 3/3: AI đang lên kế hoạch và viết bài…");

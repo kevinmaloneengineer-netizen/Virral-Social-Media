@@ -25,7 +25,7 @@ export function ChannelsPage() {
     <>
       <PageHeader
         title="Channels"
-        description="The social accounts Skipli publishes to. Your team posts here without ever seeing a password."
+        description="The social accounts Virral publishes to. Your team posts here without ever seeing a password."
         actions={
           canManage && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate('/aisocialmedia/channels/connect')}>
@@ -123,7 +123,7 @@ function ChannelRow({ account: a, canManage }: { account: SocialAccount; canMana
   const doDisconnect = async () => {
     const ok = await confirm({
       title: `Disconnect ${a.name}?`,
-      message: 'Upcoming posts will stop publishing to this channel. Published posts and their history stay in Skipli.',
+      message: 'Upcoming posts will stop publishing to this channel. Published posts and their history stay in Virral.',
       confirmLabel: 'Disconnect',
       danger: true,
     })

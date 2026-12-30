@@ -38,7 +38,7 @@ export interface VirralModule {
 
 /** The app switcher list, same order and wording in every app. `ready` flips to true once the app is live on getvirral.com. */
 export const VIRRAL_APPS: { id: VirralAppId; name: string; basePath: string; ready: boolean }[] = [
-  { id: 'social', name: 'Skipli Social', basePath: '/content', ready: false },
+  { id: 'social', name: 'Virral Social', basePath: '/content', ready: false },
   { id: 'content', name: 'Skipli Content', basePath: '/content', ready: false },
-  { id: 'website', name: 'Skipli Website', basePath: '/website', ready: false },
+  { id: 'website', name: 'Virral Website', basePath: '/website', ready: false },
 ]

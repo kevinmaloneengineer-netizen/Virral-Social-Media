@@ -5,10 +5,9 @@ import { ToolArt } from "../lib/toolIcons.tsx";
 import PageHeader from "./PageHeader.tsx";
 import { GUIDE } from "../lib/skillGuide.js";
 import { tutorialFor } from "../lib/tutorials.ts";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Zap } from "lucide-react";
-import { api } from "../lib/api.ts";
+import { useCreditCosts } from "../lib/creditCosts.ts";
 import { CHIP } from "./ui.ts";
 
 // Skills with a canned result (server/mock.mjs); image and video results are media files.
@@ -47,20 +46,9 @@ function Tutorial({ id, title }: { id: string; title: string }) {
   );
 }
 
-// What each tool costs (server/billing.mjs CREDIT_COST), fetched once per page load.
-let costs;
-const loadCosts = () => (costs ??= api("/billing").then((d) => (d.metered ? d.costs : null), () => null));
-
 /** "Mỗi lần chạy: 2 credit" — hidden for accounts that are not metered (admin, staff). */
 function CreditCost({ type }: { type?: any; }) {
-  const [table, setTable] = useState<any>(null);
-  useEffect(() => {
-    let alive = true;
-    loadCosts().then((t: any) => alive && setTable(t));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const table = useCreditCosts();
   if (!table || !type || type === "combo") return null;
   return (
     <section className="aside-card flex items-center gap-2 text-[13.5px] text-ink-muted [&_b]:font-semibold [&_b]:text-ink [&_svg]:text-brand-600">

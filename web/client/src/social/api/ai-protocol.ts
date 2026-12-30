@@ -6,7 +6,7 @@
  */
 import type { CaptionRequest, PageKind, PlannedPost, Platform, PostStatus, WeekPlanRequest } from './types'
 
-export type AiProvider = 'gemini' | 'groq'
+export type AiProvider = 'deepseek' | 'gemini' | 'groq'
 
 export interface AiToolCall {
   id: string

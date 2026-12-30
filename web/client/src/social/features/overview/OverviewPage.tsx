@@ -1,9 +1,9 @@
 import clsx from 'clsx'
 import { Link, useNavigate } from 'react-router-dom'
 import { addDays, format, isToday, isTomorrow, subDays } from 'date-fns'
-import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, FilePen, MessageSquareWarning, Plus, Unplug } from 'lucide-react'
-import { useAccounts, usePosts, useSession, useSettings } from '@social/api/hooks'
-import type { Post } from '@social/api/types'
+import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, FilePen, MessageCircle, MessageSquareWarning, Plus, Star, Unplug } from 'lucide-react'
+import { useAccounts, useInbox, usePosts, useSession, useSettings } from '@social/api/hooks'
+import type { Post, PostComment } from '@social/api/types'
 import { Button } from '@social/components/ui/Button'
 import { Card, EmptyState, Skeleton } from '@social/components/ui/Misc'
 import { PlatformStack } from '@social/components/PlatformIcon'
@@ -14,6 +14,8 @@ import { postTitle } from '@social/domain/posts'
 import { toCalendarEntries } from '@social/domain/recurrence'
 import { compact, formatTime, pluralize } from '@social/lib/format'
 import { now as zonedNow } from '@social/lib/zone'
+
+const isLowReview = (c: PostComment) => c.kind === 'review' && (c.rating ?? 5) <= 2
 
 function greeting() {
   const h = new Date().getHours()
@@ -26,8 +28,11 @@ export function OverviewPage() {
   const { data: settings } = useSettings()
   const { data: accounts = [] } = useAccounts()
   const { data: posts, isLoading } = usePosts()
+  const { data: inbox = [] } = useInbox()
   const reviewer = session && settings ? isReviewer(session.user, settings) : false
   const me = session?.user.id
+  // An account named after the restaurant ("The Noodle House") gets no name, not "Good afternoon, The".
+  const firstName = session && session.user.name !== session.restaurant.name ? session.user.name.split(' ')[0] : ''
   const all = posts ?? []
 
   const toReview = all.filter((p) => p.status === 'awaiting_approval' && (reviewer || p.createdBy === me))
@@ -35,6 +40,11 @@ export function OverviewPage() {
   const failed = all.filter((p) => p.status === 'failed')
   const expired = accounts.filter((a) => a.status === 'expired')
   const drafts = all.filter((p) => p.status === 'draft' && p.createdBy === me).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+
+  // Unanswered comments and reviews: a 1–2★ review first (an unhappy customer), the rest as one line at the end.
+  const unanswered = inbox.filter((c) => !c.reply)
+  const lowReviews = unanswered.filter(isLowReview)
+  const otherReplies = unanswered.length - lowReviews.length
 
   const now = zonedNow()
   const upcoming = toCalendarEntries(
@@ -51,6 +61,15 @@ export function OverviewPage() {
   const engagementWeek = publishedWeek.reduce((s, p) => s + p.targets.reduce((a, t) => a + (t.metrics ? t.metrics.likes + t.metrics.comments + t.metrics.shares : 0), 0), 0)
 
   const tasks = [
+    lowReviews.length > 0 && {
+      key: 'low-review',
+      icon: Star,
+      tone: 'danger',
+      title: `${pluralize(lowReviews.length, 'low review')} ${lowReviews.length === 1 ? 'needs' : 'need'} a reply`,
+      body: `${lowReviews[0].author}, ${pluralize(lowReviews[0].rating ?? 1, 'star')}: “${lowReviews[0].text}”`,
+      to: `/aisocialmedia/inbox?comment=${lowReviews[0].id}`,
+      cta: 'Reply',
+    },
     reviewer && toReview.length > 0 && {
       key: 'review',
       icon: ClipboardCheck,
@@ -96,12 +115,21 @@ export function OverviewPage() {
       to: '/aisocialmedia/channels',
       cta: 'Reconnect',
     },
+    otherReplies > 0 && {
+      key: 'replies',
+      icon: MessageCircle,
+      tone: 'neutral',
+      title: `${pluralize(otherReplies, lowReviews.length ? 'other message' : 'message')} to answer`,
+      body: 'Comments from your channels and Google reviews.',
+      to: '/aisocialmedia/inbox',
+      cta: 'Open Inbox',
+    },
   ].filter(Boolean) as { key: string; icon: React.ComponentType<{ className?: string }>; tone: 'review' | 'warning' | 'danger' | 'neutral'; title: string; body: string; to: string; cta: string }[]
 
   return (
     <>
       <PageHeader
-        title={`${greeting()}${session ? `, ${session.user.name.split(' ')[0]}` : ''}`}
+        title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
         description={session ? `Here’s what’s happening at ${session.restaurant.name}.` : undefined}
         actions={
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate('/aisocialmedia/posts/new')}>

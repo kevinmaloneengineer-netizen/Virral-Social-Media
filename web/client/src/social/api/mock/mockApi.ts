@@ -78,7 +78,8 @@ export class MockSocialApi implements SocialApi {
   }
 
   private markConnected(platform: Platform, list: Omit<ConnectCandidate, 'connected'>[]): ConnectCandidate[] {
-    return list.map((c) => ({ ...c, connected: this.db.accounts.some((a) => a.platform === platform && a.handle === c.handle) }))
+    // A real account by its platform id (handles change on a rename), sample ones by handle.
+    return list.map((c) => ({ ...c, connected: this.db.accounts.some((a) => a.platform === platform && (('live' in c && c.live && a.externalId === c.id) || a.handle === c.handle)) }))
   }
 
   private readonly store: DbStore
@@ -211,7 +212,7 @@ export class MockSocialApi implements SocialApi {
       if (acc!.live) {
         if (!this.liveDelivery) {
           failed++
-          return { ...t, status: 'failed', error: `${label} posts go out from the Skipli server. Open the app online and retry.` }
+          return { ...t, status: 'failed', error: `${label} posts go out from the Virral server. Open the app online and retry.` }
         }
         sending++
         return { ...t, status: 'pending', error: undefined, sending: uid('send') }
@@ -367,31 +368,48 @@ export class MockSocialApi implements SocialApi {
     return out.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, limit)
   }
 
-  /** Server: comments read from the platform join the Inbox (matched by their platform id). Returns how many are new. */
+  /**
+   * Server: comments read from the platform join the Inbox (matched by their platform id).
+   * Returns how many are new, and the new 1 to 2 star Google reviews written since the location was
+   * connected (each also rings the bell once; older ones read on the first sync don't).
+   */
   mergeLiveComments(postId: ID | null, accountId: ID, list: { externalId: string; author: string; text: string; at: ISODate; reply: { text: string; at: ISODate } | null; rating?: number }[]) {
     let added = 0
+    let changed = false
+    const low: { id: ID; author: string; rating: number; text: string; at: ISODate }[] = []
+    const acc = this.account(accountId)
     for (const c of list) {
       const known = this.db.comments.find((x) => x.externalId === c.externalId && x.accountId === accountId)
       if (known) {
-        known.text = c.text
-        known.author = c.author
-        if (c.rating !== undefined) known.rating = c.rating
         // A reply sent from here stays until the platform shows one of its own.
-        if (c.reply) known.reply = c.reply
+        const reply = c.reply ?? known.reply
+        const rating = c.rating ?? known.rating
+        if (known.text !== c.text || known.author !== c.author || known.rating !== rating || JSON.stringify(known.reply ?? null) !== JSON.stringify(reply ?? null)) {
+          Object.assign(known, { text: c.text, author: c.author, reply, ...(rating !== undefined ? { rating } : {}) })
+          changed = true
+        }
         continue
       }
       // A rating means a Google review of the restaurant (not under a post).
       const review = c.rating !== undefined
-      this.db.comments.push({ id: uid('cmt'), postId: review ? null : postId, accountId, author: c.author, text: c.text, at: c.at, reply: c.reply, kind: review ? 'review' : 'comment', ...(review ? { rating: c.rating } : {}), externalId: c.externalId })
+      const id = uid('cmt')
+      this.db.comments.push({ id, postId: review ? null : postId, accountId, author: c.author, text: c.text, at: c.at, reply: c.reply, kind: review ? 'review' : 'comment', ...(review ? { rating: c.rating } : {}), externalId: c.externalId })
       added++
+      const fresh = acc?.connectedAt ? Date.parse(c.at) > Date.parse(acc.connectedAt) : false
+      if (review && c.rating! >= 1 && c.rating! <= 2 && !c.reply && fresh) {
+        low.push({ id, author: c.author, rating: c.rating!, text: c.text, at: c.at })
+        const quote = c.text.replace(/\s+/g, ' ').trim()
+        this.notify('low_review', `${c.rating}★ Google review from ${c.author}${quote ? `: “${quote.length > 60 ? `${quote.slice(0, 60)}…` : quote}”` : ''}. Reply from the Inbox.`, { accountId, commentId: id })
+      }
     }
-    this.persist()
-    return added
+    // Nothing new or edited: no save (the background read runs every 15 minutes).
+    if (added || changed) this.persist()
+    return { added, low }
   }
 
   /** Server: connected real Google Business locations, whose reviews the Inbox reads. */
   liveReviewAccounts() {
-    return this.db.accounts.filter((a) => a.platform === 'google' && a.live && a.externalId && a.status === 'connected').map((a) => ({ accountId: a.id, externalAccountId: a.externalId! }))
+    return this.db.accounts.filter((a) => a.platform === 'google' && a.live && a.externalId && a.status === 'connected').map((a) => ({ accountId: a.id, name: a.name, externalAccountId: a.externalId! }))
   }
 
   /** Server: where a comment lives on its platform, or null for sample comments. */
@@ -519,7 +537,7 @@ export class MockSocialApi implements SocialApi {
     this.requireManager()
     const u = this.db.users.find((x) => x.id === userId)
     if (!u) throw new ApiError('This team member no longer exists.', 'not_found')
-    if (u.role === 'owner') throw new ApiError('The owner signs in with their own Skipli account.', 'forbidden')
+    if (u.role === 'owner') throw new ApiError('The owner signs in with their own Virral account.', 'forbidden')
     if (u.role === 'manager' && this.me.role !== 'owner') throw new ApiError('Only the owner can change a manager’s access.', 'forbidden')
     if (u.id === this.me.id) throw new ApiError('You can’t change your own access.', 'forbidden')
     return u
@@ -1202,7 +1220,7 @@ function answerChat(input: string, db: Db): ChatMessage {
       [{ label: 'Write a post', to: '/aisocialmedia/posts/new' }],
     )
   }
-  if (has('hello', 'hi', 'hey')) return reply(`Hi! I’m the Skipli assistant for ${db.restaurant.name}. Ask me to write a caption, or what’s waiting for approval.`)
+  if (has('hello', 'hi', 'hey')) return reply(`Hi! I’m the Virral assistant for ${db.restaurant.name}. Ask me to write a caption, or what’s waiting for approval.`)
   return reply(
     'I can help with things like:\n• Writing a caption (“write a post about our new matcha latte”)\n• Saving a draft for you (“create a draft about Pho Friday”)\n• What’s waiting for approval\n• What’s scheduled this week\n• Failed posts and channel problems\n• Ideas for what to post',
   )

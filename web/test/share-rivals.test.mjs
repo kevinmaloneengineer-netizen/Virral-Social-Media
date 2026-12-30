@@ -7,7 +7,7 @@ import { competitorsOf, facebookOf, mapsOf } from "../server/competitors.mjs";
 
 const config = {
   port: 0, host: "127.0.0.1", store: "memory", appPassword: "",
-  goclaw: { url: "http://127.0.0.1:1", token: "", userId: "system", mock: true, mockDelayMs: 30 },
+  goclaw: { url: "http://127.0.0.1:1", token: "", userId: "system", mock: true, mockDelayMs: 300 }, // long enough that "not finished yet" is still true when the test asks
   agents: { scout: "content-scout", writer: "content-writer" },
   jobs: { concurrency: 1, timeoutMs: 60_000 },
 };

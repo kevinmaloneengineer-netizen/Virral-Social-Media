@@ -96,7 +96,7 @@ export default function PhotoFixPage() {
               const off = id !== "off" && gpu === false;
               return (
                 <button key={id} type="button" role="radio" aria-checked={ai === id} disabled={off} className={option(ai === id, id === "light" || id === "medium" ? "border-[#b98a1b] shadow-[0_0_0_3px_rgb(245_200_76/.25)]" : undefined)} data-ai={id} onClick={() => setAi(id)}>
-                  <b>{id === "off" ? name : `✨ ${name}`}</b>
+                  <b>{id === "off" ? name : <><span aria-hidden="true">✨ </span>{name}</>}</b>
                   <small>{off ? "Cần GPU" : hint}</small>
                 </button>
               );

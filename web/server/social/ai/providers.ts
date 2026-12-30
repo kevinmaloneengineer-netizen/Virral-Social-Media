@@ -1,10 +1,11 @@
 /**
- * Talks to the AI providers. Gemini first; if it fails (busy, rate-limited,
- * slow, down) the same request goes to Groq. After a capacity error Gemini is
- * skipped for a short cooldown so users don't wait on it every time.
+ * Talks to the AI providers (all text here). DeepSeek first when its key is set,
+ * then Gemini, then Groq: if one fails (busy, rate-limited, slow, down) the same
+ * request goes to the next. After a capacity error a provider is skipped for a
+ * short cooldown so users don't wait on it every time.
  *
  * Keys come from the server environment (.env.local locally, the host's
- * settings in production): GEMINI_API_KEY, GROQ_API_KEY. Never VITE_*.
+ * settings in production): DEEPSEEK_API_KEY, GEMINI_API_KEY, GROQ_API_KEY. Never VITE_*.
  */
 import type { AiMessage, AiProvider, AiToolCall, AgentToolName, JsonSchema } from '@social/api/ai-protocol'
 
@@ -43,11 +44,12 @@ class ProviderError extends Error {
 
 export async function complete(req: CompletionRequest): Promise<Completion> {
   const providers: { id: AiProvider; key: string | undefined; run: (r: CompletionRequest, key: string) => Promise<Omit<Completion, 'provider'>> }[] = [
+    { id: 'deepseek', key: env('DEEPSEEK_API_KEY'), run: deepseek },
     { id: 'gemini', key: env('GEMINI_API_KEY'), run: gemini },
     { id: 'groq', key: env('GROQ_API_KEY'), run: groq },
   ]
   const usable = providers.filter((p) => p.key)
-  if (!usable.length) throw new AiUnavailableError('AI is not set up: add GEMINI_API_KEY or GROQ_API_KEY to the server’s settings and restart it.')
+  if (!usable.length) throw new AiUnavailableError('AI is not set up: add DEEPSEEK_API_KEY, GEMINI_API_KEY or GROQ_API_KEY to the server’s settings and restart it.')
 
   // Providers in cooldown go last instead of being dropped, so there is always something to try.
   const now = Date.now()
@@ -146,10 +148,14 @@ async function gemini(req: CompletionRequest, key: string) {
   return { text: text.trim(), toolCalls }
 }
 
-// ── Groq (OpenAI-compatible) ──────────────────────────────────────────────
+// ── DeepSeek and Groq (OpenAI-compatible) ─────────────────────────────────
 
-async function groq(req: CompletionRequest, key: string) {
-  const model = env('GROQ_MODEL') ?? 'openai/gpt-oss-120b'
+const deepseek = (req: CompletionRequest, key: string) =>
+  openAiCompatible(req, key, `${env('DEEPSEEK_API_BASE') ?? 'https://api.deepseek.com'}/chat/completions`, env('DEEPSEEK_MODEL') ?? 'deepseek-chat')
+const groq = (req: CompletionRequest, key: string) =>
+  openAiCompatible(req, key, 'https://api.groq.com/openai/v1/chat/completions', env('GROQ_MODEL') ?? 'openai/gpt-oss-120b')
+
+async function openAiCompatible(req: CompletionRequest, key: string, url: string, model: string) {
   const messages: any[] = [{ role: 'system', content: req.system }]
   for (const m of req.messages) {
     if (m.role === 'user') messages.push({ role: 'user', content: m.text })
@@ -164,13 +170,12 @@ async function groq(req: CompletionRequest, key: string) {
   const body: any = { model, messages }
   if (req.tools?.length) body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (req.json) body.response_format = { type: 'json_object' }
-  const url = 'https://api.groq.com/openai/v1/chat/completions'
   const headers = { authorization: `Bearer ${key}` }
   let data: any
   try {
     data = await post(url, headers, body)
   } catch (e) {
-    // Groq's strict JSON mode sometimes rejects a good answer; ask again without it (the prompt still asks for JSON).
+    // A strict JSON mode sometimes rejects a good answer (Groq); ask again without it (the prompt still asks for JSON).
     if (!(req.json && e instanceof ProviderError && /generate JSON/i.test(e.message))) throw e
     delete body.response_format
     data = await post(url, headers, body)

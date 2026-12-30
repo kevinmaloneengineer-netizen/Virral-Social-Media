@@ -59,15 +59,15 @@ export default function NewsResult({ job }: { job: Job }) {
         <div className={cx(CARD, "flex flex-wrap items-center justify-between gap-3 px-5 py-4")}>
           <div className="grid gap-0.5">
             <b className="text-[15px] font-semibold">{`${kept.length} bài sẵn sàng`}</b>
-            <small className="text-[13px] text-ink-subtle">Kiểm tra nguồn từng bài, bỏ bài không muốn đăng, rồi gửi sang Skipli Social để lên lịch và đăng.</small>
+            <small className="text-[13px] text-ink-subtle">Kiểm tra nguồn từng bài, bỏ bài không muốn đăng, rồi gửi sang AI Social Media để lên lịch và đăng.</small>
           </div>
           {SOCIAL ? (
             <button type="button" className="btn primary" onClick={send} disabled={sending || !kept.length}>
               <Send size={16} aria-hidden="true" />
-              {sending ? "Đang mở Skipli Social…" : "Gửi sang Social"}
+              {sending ? "Đang mở AI Social Media…" : "Gửi sang Social"}
             </button>
           ) : (
-            <small className="max-w-[340px] text-[13px] text-ink-subtle">Chưa nối với Skipli Social nên chưa gửi được. Bạn vẫn có thể sao chép caption và tải ảnh từng bài.</small>
+            <small className="max-w-[340px] text-[13px] text-ink-subtle">Chưa nối với AI Social Media nên chưa gửi được. Bạn vẫn có thể sao chép caption và tải ảnh từng bài.</small>
           )}
         </div>
       </OwnerOnly>

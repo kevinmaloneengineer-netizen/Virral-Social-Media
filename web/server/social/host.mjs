@@ -7,6 +7,7 @@
 // server/team.mjs) work in their owner's restaurant under their own name and role.
 import "./loader.mjs";
 import { existsSync } from "node:fs";
+import { emailHtml, pill } from "../emailLayout.mjs";
 import { hueOf, memberId } from "../team.mjs";
 
 const PUBLISH_EVERY_MS = 5 * 60_000;
@@ -23,7 +24,7 @@ export const restaurantOf = (user) => `acct_${String(user.id).replace(/[^\w-]/g,
  *   store: the app's accounts (team members find their owner), billing: credits for the paid AI actions,
  *   fb: the Content Facebook connect, whose Pages move to Channels on the owner's next visit
  */
-export async function createSocial({ db, prefix, dataDir, store = null, billing = null, fb = null }) {
+export async function createSocial({ db, prefix, dataDir, store = null, billing = null, fb = null, mailer = null, publicUrl = process.env.PUBLIC_URL ?? "" }) {
   const { configureSocial } = await import("./config.ts");
   configureSocial({ db, prefix: `${prefix}social_`, dataDir });
   const [{ route }, { toRequest, sendResponse }, { attachSession }, { ensureRestaurant, withRestaurant, OWNER_ID }, { mediaFilePath }] = await Promise.all([
@@ -35,6 +36,39 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
   ]);
 
   const nameOf = (owner) => owner.lead?.restaurant || owner.restaurant || owner.name || "";
+
+  // A new 1 to 2 star Google review: one email to the restaurant's owner (the bell notice is added with the review).
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const { setLowReviewMailer } = await import("./alerts.ts");
+  setLowReviewMailer(
+    mailer && store
+      ? async (r, place, reviews) => {
+          if (!mailer.enabled) return;
+          const owner = store.listUsers().find((u) => !u.workspaceOf && restaurantOf(u) === r);
+          if (!owner?.email || owner.disabled) return;
+          const base = publicUrl.replace(/\/+$/, "");
+          const link = base ? `${base}/aisocialmedia/inbox${reviews.length === 1 ? `?comment=${encodeURIComponent(reviews[0].id)}` : ""}` : "";
+          const one = reviews.length === 1;
+          const lead = one ? `${reviews[0].author} left a ${reviews[0].rating}-star review of ${place} on Google.` : `${reviews.length} new 1 to 2 star reviews of ${place} on Google.`;
+          const lines = reviews.slice(0, 5).map((v) => `${"★".repeat(v.rating)}${"☆".repeat(5 - v.rating)} ${v.author}${v.text ? `: “${v.text.slice(0, 280)}”` : ""}`);
+          const tail = "A quick, calm reply shows other customers you care. Skipli Social Media can suggest one in the Inbox.";
+          await mailer.send({
+            to: owner.email,
+            subject: one ? `${reviews[0].rating}★ review on Google: reply to ${reviews[0].author}` : `${reviews.length} low reviews on Google need a reply`,
+            text: `${lead}\n\n${lines.join("\n\n")}\n\n${tail}${link ? `\n\nReply: ${link}` : ""}`,
+            html: emailHtml({
+              preheader: lead,
+              kicker: pill(one ? `${reviews[0].rating}★ review` : `${reviews.length} low reviews`),
+              title: one ? "A low review needs your reply" : "Low reviews need your reply",
+              intro: esc(lead),
+              body: lines.map((l) => `<p style="margin:0 0 12px;padding:12px 14px;border-radius:10px;background:#f6f3ee">${esc(l)}</p>`).join(""),
+              button: link ? { href: link, label: "Reply in the Inbox" } : undefined,
+              footer: tail,
+            }),
+          });
+        }
+      : null,
+  );
   /** Team members already in their restaurant's people list, by what they look like (this process). */
   const synced = new Map();
 
@@ -118,6 +152,11 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
   }
 
   let timer = null;
+  /** Reads Google reviews of connected locations: new low ones ring the bell and email the owner. */
+  async function refreshReviews(opts) {
+    const { refreshReviewsEverywhere } = await import("./jobs/refreshReviews.ts");
+    return refreshReviewsEverywhere(opts);
+  }
   /** Reads the real numbers of posts on connected Facebook Pages (Insights, post page). */
   async function refreshMetrics(opts) {
     const { refreshMetricsEverywhere } = await import("./jobs/refreshMetrics.ts");
@@ -138,12 +177,15 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
       } catch (e) {
         console.error("[publish-due] failed:", e);
       }
-      if (runs++ % METRICS_EVERY_RUNS === 0) await refreshMetrics().catch((e) => console.error("[post-metrics] failed:", e));
+      if (runs++ % METRICS_EVERY_RUNS === 0) {
+        await refreshMetrics().catch((e) => console.error("[post-metrics] failed:", e));
+        await refreshReviews().catch((e) => console.error("[reviews] failed:", e));
+      }
     };
     timer = setInterval(run, PUBLISH_EVERY_MS);
     timer.unref();
     setTimeout(run, 30_000).unref();
   }
 
-  return { api, media, hooks, startPublisher, refreshMetrics, syncMember, removeMember };
+  return { api, media, hooks, startPublisher, refreshMetrics, refreshReviews, syncMember, removeMember };
 }

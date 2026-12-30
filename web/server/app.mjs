@@ -257,7 +257,7 @@ export async function createApp(config, adapter) {
   const facebook = createFacebookSource(config.facebook);
   // Tests build a config without `video`: keep their files out of the repo.
   // Skipli Social's pages (posts, calendar, approvals, inbox, channels…): ./social/host.mjs.
-  const social = await createSocial({ db: config.socialDb ?? null, prefix: config.firebase?.prefix ?? "", dataDir: config.video?.dataDir ?? path.join(tmpdir(), `skipli-social-${process.pid}`), store, billing, fb });
+  const social = await createSocial({ db: config.socialDb ?? null, prefix: config.firebase?.prefix ?? "", dataDir: config.video?.dataDir ?? path.join(tmpdir(), `skipli-social-${process.pid}`), store, billing, fb, mailer });
   // Settings → Team in Skipli Social Media: email invites, roles, removing people (./team.mjs).
   const team = accounts ? createTeam({ store, mailer, accounts, social }) : null;
   const video = createVideoService(config.video ?? { dataDir: path.join(tmpdir(), `skipli-video-${process.pid}`), timeoutMs: 60_000, mock: config.goclaw.mock });
@@ -865,7 +865,7 @@ export async function createApp(config, adapter) {
     const ask = REWRITE[req.body?.style];
     if (!ask) throw new HttpError(400, "Kiểu viết lại không hợp lệ");
     if (text.length < 10 || text.length > 6000) throw new HttpError(400, "Bài cần viết lại phải từ 10 đến 6000 ký tự");
-    if (goclaw.mock || !directEnabled()) return res.json({ text: `${text}\n\n_(Bản viết lại mẫu, chưa có GROQ_API_KEY)_` });
+    if (goclaw.mock || !directEnabled()) return res.json({ text: `${text}\n\n_(Bản viết lại mẫu, chưa có DEEPSEEK_API_KEY hoặc GROQ_API_KEY)_` });
     try {
       const { content } = await complete({
         messages: [

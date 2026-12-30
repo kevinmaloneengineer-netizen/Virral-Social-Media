@@ -10,7 +10,7 @@ import { memoryAdapter } from "../server/store/memory.mjs";
 // A 1x1 PNG.
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-async function boot() {
+async function boot(extra = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), "skipli-social-test-"));
   const app = await createApp({
     port: 0, host: "127.0.0.1", store: "memory", appPassword: "", accounts: true, signup: true,
@@ -18,6 +18,7 @@ async function boot() {
     agents: { scout: "content-scout", writer: "content-writer" },
     jobs: { concurrency: 1, timeoutMs: 60_000 },
     video: { dataDir, timeoutMs: 60_000, mock: true },
+    ...extra,
   }, memoryAdapter());
   const server = app.app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
@@ -190,6 +191,116 @@ test("Channels: Facebook Pages connected with the old Content button move to Soc
     if (saved.id === undefined) delete process.env.FB_APP_ID;
     if (saved.secret === undefined) delete process.env.FB_APP_SECRET;
   }
+});
+
+test("Channels: reconnecting a real account after its name and handle changed updates it instead of adding a second one", async () => {
+  const saved = { id: process.env.FB_APP_ID, secret: process.env.FB_APP_SECRET };
+  process.env.FB_APP_ID = "123";
+  process.env.FB_APP_SECRET = "test-secret";
+  const { req, store, close } = await boot();
+  try {
+    await req("POST", "/api/setup", { email: "boss@example.com", password: "admin-pass-1" });
+    const owner = (await req("POST", "/api/signup", { email: "fb@shop.com", password: "password-1", name: "FB" })).cookie;
+    const key = createHash("sha256").update("skipli-fb-token:test-secret").digest();
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", key, iv);
+    const ct = Buffer.concat([c.update("PAGE-TOKEN", "utf8"), c.final()]);
+    const sealed = [iv, c.getAuthTag(), ct].map((b) => b.toString("base64url")).join(".");
+    const user = store.userByEmail("fb@shop.com");
+    await store.updateUser(user.id, { fbPages: [{ id: "555", name: "The Noodle House", picture: null, token: sealed }] });
+    const [before] = (await rpc(req, owner, "accounts.list")).body;
+    assert.equal(before.externalId, "facebook:555");
+
+    // The platform's sign-in comes back with the same Page under a new name and handle.
+    const { withRestaurant } = await import("../server/social/data/restaurants.ts");
+    const { restaurantOf } = await import("../server/social/host.mjs");
+    await withRestaurant(restaurantOf(user), (core) =>
+      core.rememberCandidates([{ id: "facebook:555", platform: "facebook", name: "Noodle House Houston", handle: "noodlehousehtx", avatarUrl: null, followers: 0, live: true }], true),
+    );
+    const connected = await rpc(req, owner, "accounts.connect", "facebook", ["facebook:555"]);
+    assert.equal(connected.status, 200, JSON.stringify(connected.body));
+    const after = (await rpc(req, owner, "accounts.list")).body;
+    assert.deepEqual(after.map((a) => [a.id, a.name, a.handle, a.status]), [[before.id, "Noodle House Houston", "noodlehousehtx", "connected"]]);
+  } finally {
+    close();
+    process.env.FB_APP_ID = saved.id;
+    process.env.FB_APP_SECRET = saved.secret;
+    if (saved.id === undefined) delete process.env.FB_APP_ID;
+    if (saved.secret === undefined) delete process.env.FB_APP_SECRET;
+  }
+});
+
+test("Inbox: a new 1 to 2 star Google review rings the bell once and emails the owner; older ones read on the first sync don't", async () => {
+  const sent = [];
+  // Mail is switched on after sign-up (with mail on, a new account would wait for its email code).
+  const mailer = { enabled: false, send: async (m) => void sent.push(m) };
+  const { req, store, social, close } = await boot({ mailer });
+  try {
+    await req("POST", "/api/setup", { email: "boss@example.com", password: "admin-pass-1" });
+    const owner = (await req("POST", "/api/signup", { email: "owner@noodlehouse.test", password: "password-1", name: "Owner" })).cookie;
+    await rpc(req, owner, "accounts.list");
+    mailer.enabled = true;
+    const user = store.userByEmail("owner@noodlehouse.test");
+    const { withRestaurant } = await import("../server/social/data/restaurants.ts");
+    const { restaurantOf } = await import("../server/social/host.mjs");
+    const loc = "google:accounts/1/locations/2";
+    await withRestaurant(restaurantOf(user), (core) =>
+      core.rememberCandidates([{ id: loc, platform: "google", name: "The Noodle House", handle: "The Noodle House", avatarUrl: null, followers: 0, live: true }], true),
+    );
+    assert.equal((await rpc(req, owner, "accounts.connect", "google", [loc])).status, 200);
+
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const reviews = [
+      { externalId: "accounts/1/locations/2/reviews/old", author: "Old Guest", text: "Cold soup.", at: "2020-01-01T00:00:00.000Z", rating: 1, reply: null },
+      { externalId: "accounts/1/locations/2/reviews/new", author: "New Guest", text: "Waited 40 minutes.", at: later, rating: 1, reply: null },
+      { externalId: "accounts/1/locations/2/reviews/good", author: "Happy Guest", text: "Great pho!", at: later, rating: 5, reply: null },
+    ];
+    const read = async (_r, id) => (assert.equal(id, loc), reviews);
+    assert.equal(await social.refreshReviews({ read }), 1);
+
+    const notes = (await rpc(req, owner, "notifications.list")).body.filter((n) => n.type === "low_review");
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].message, /1★ Google review from New Guest/);
+    const inbox = (await rpc(req, owner, "comments.inbox")).body;
+    const newOne = inbox.find((c) => c.author === "New Guest");
+    assert.equal(notes[0].commentId, newOne.id, "the bell opens that review");
+    assert.equal(inbox.filter((c) => c.kind === "review").length, 3, "every review is in the Inbox");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "owner@noodlehouse.test");
+    assert.match(sent[0].subject, /1★ review on Google: reply to New Guest/);
+    assert.match(sent[0].text, /Waited 40 minutes/);
+
+    // The next run finds nothing new: no second bell, no second mail.
+    assert.equal(await social.refreshReviews({ read }), 0);
+    assert.equal((await rpc(req, owner, "notifications.list")).body.filter((n) => n.type === "low_review").length, 1);
+    assert.equal(sent.length, 1);
+  } finally {
+    close();
+  }
+});
+
+test("Library: starter templates still in their first Vietnamese version move to English; edited ones stay", async () => {
+  const { openStore } = await import("../server/store/index.mjs");
+  const { SEED_TEMPLATES } = await import("../server/seed-templates.mjs");
+  const adapter = memoryAdapter();
+  const at = "2026-01-01T00:00:00.000Z";
+  await adapter.seedOnce([
+    { id: "t1", kind: "template", title: "PAS: Nỗi đau · Khuếch đại · Giải pháp", platform: "facebook", tags: ["bán hàng"], body: "1. Problem: …", createdAt: at, updatedAt: at },
+    { id: "t2", kind: "template", title: "Threads: Hỏi cộng đồng", platform: "threads", tags: [], body: "my own notes", createdAt: at, updatedAt: "2026-02-01T00:00:00.000Z" },
+  ]);
+  await openStore(adapter, { templates: SEED_TEMPLATES });
+  const lib = await adapter.loadLibrary();
+  const t1 = lib.find((x) => x.id === "t1");
+  assert.equal(t1.title, "PAS: Problem · Agitate · Solution");
+  assert.deepEqual(t1.tags, ["sales", "conversion"]);
+  assert.equal(t1.was, undefined, "the old title isn't stored");
+  assert.equal(lib.find((x) => x.id === "t2").title, "Threads: Hỏi cộng đồng", "an edited template is the owner's");
+  // A new library gets the English ones, without the old titles.
+  const fresh = memoryAdapter();
+  await openStore(fresh, { templates: SEED_TEMPLATES });
+  const titles = (await fresh.loadLibrary()).map((x) => x.title);
+  assert.ok(titles.includes("AIDA: Attention · Interest · Desire · Action"));
+  assert.ok((await fresh.loadLibrary()).every((x) => x.was === undefined));
 });
 
 test("Insights: posts on a connected Facebook Page get their real numbers, read at most once an hour", async () => {

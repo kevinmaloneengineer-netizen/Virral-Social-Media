@@ -5,7 +5,7 @@
  */
 import type { CSSProperties } from 'react'
 
-export const PRODUCT = 'Skipli'
+export const PRODUCT = 'Virral'
 
 /** The Skipli logo; each app serves skipli-logo.png from its public folder (BASE_URL keeps it working under a sub-path). */
 export function Logo({ className, size, style }: { className?: string; size?: number; style?: CSSProperties }) {

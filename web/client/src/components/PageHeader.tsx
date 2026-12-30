@@ -7,13 +7,16 @@ export interface Crumb {
 }
 
 /**
- * Virral page header (§2): breadcrumbs, title, one line of description, meta chips, actions on the right.
+ * Virral page header (§2), a white title bar across the top of the page like the hub's (the Shell pads px-8 pt-7): breadcrumbs, title, one line of description, meta chips, actions on the right.
  * crumbs: [{ to, label }] — the last crumb is the current page and is not a link.
  * On phones the actions take the full width and their buttons share it.
  */
-export default function PageHeader({ title, description, crumbs, meta, actions, icon }: { title?: ReactNode; description?: ReactNode; crumbs?: Crumb[]; meta?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
+export default function PageHeader({ title, description, crumbs: given, meta, actions, icon }: { title?: ReactNode; description?: ReactNode; crumbs?: Crumb[]; meta?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
+  // As in the hub: no "Content ›" root, and a top-level page (one crumb left) shows no breadcrumb at all.
+  const rest = (given ?? []).filter((c, i) => !(i === 0 && c.label === "Content"));
+  const crumbs = rest.length > 1 ? rest : undefined;
   return (
-    <header className="mb-6" data-head="">
+    <header className="sticky top-14 z-10 -mx-8 -mt-7 mb-6 flex min-h-[72px] flex-col justify-center border-b border-line bg-surface px-8 py-3.5 phone:static phone:-mx-4 phone:-mt-5 phone:px-4" data-head="">
       {crumbs && crumbs.length > 0 && (
         <nav className="mb-2 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted" aria-label="Breadcrumb">
           {crumbs.map((c, i) => (
@@ -28,7 +31,7 @@ export default function PageHeader({ title, description, crumbs, meta, actions, 
           ))}
         </nav>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-[1_1_420px]">
           <h1 className="m-0 flex items-center gap-2.5 [font:600_24px/1.25_var(--font-sans)] tracking-[-.01em] wrap-anywhere text-ink phone:text-[22px]">
             {icon && (

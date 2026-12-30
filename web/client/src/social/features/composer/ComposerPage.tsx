@@ -591,7 +591,7 @@ function Composer({ accounts }: { accounts: SocialAccount[] }) {
           </Section>
         </div>
 
-        <aside className="min-w-0 space-y-4 lg:sticky lg:top-36">
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-[164px]">
           <Checklist issues={issues} summary={scheduledAt ? `${canDirect ? 'Publishes' : 'Goes live'} ${formatWhen(scheduledAt)}${draft.repeat !== 'none' ? `, ${RECURRENCE_LABELS[draft.repeat].toLowerCase()}` : ''}` : canDirect ? 'Publishes as soon as you click Publish' : 'Publishes as soon as it’s approved'} />
           <div>
             <h2 className="mb-2 text-[13px] font-semibold text-ink-muted">Preview</h2>

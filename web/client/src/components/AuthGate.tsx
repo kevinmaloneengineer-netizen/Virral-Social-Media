@@ -238,7 +238,7 @@ function InviteCard({ token, onDone }: { token: string; onDone: () => Promise<un
     <form className="login-card" onSubmit={join}>
       <h1>Lời mời vào nhóm</h1>
       {info.restaurant && <p className="notranslate"><b>{info.restaurant}</b></p>}
-      <p>{info.role === "manager" ? `${info.invitedBy} mời bạn làm quản lý trên Skipli Social Media. Đặt mật khẩu để vào nhóm. Công cụ AI bạn dùng sẽ trừ vào credit của chủ quán.` : `${info.invitedBy} mời bạn làm nhân viên trên Skipli Social Media. Đặt mật khẩu để vào nhóm. Công cụ AI bạn dùng sẽ trừ vào credit của chủ quán.`}</p>
+      <p>{info.role === "manager" ? `${info.invitedBy} mời bạn làm quản lý trên Virral. Đặt mật khẩu để vào nhóm. Công cụ AI bạn dùng sẽ trừ vào credit của chủ quán.` : `${info.invitedBy} mời bạn làm nhân viên trên Virral. Đặt mật khẩu để vào nhóm. Công cụ AI bạn dùng sẽ trừ vào credit của chủ quán.`}</p>
       <label className="field">
         <span className="field-label">Email</span>
         <input type="email" value={info.email} readOnly autoComplete="username" />
@@ -374,7 +374,7 @@ function MfaCard({ onDone }: { onDone: (...args: any[]) => any; }) {
     <form className="login-card" onSubmit={submit}>
       <img src="/assistant/wave.png" alt="" className="login-mascot" onError={(e) => (e.currentTarget.hidden = true)} />
       <h1>Xác thực 2 lớp</h1>
-      <p>{backup ? "Nhập một mã dự phòng (dạng xxxx-xxxx). Mỗi mã chỉ dùng được một lần." : "Mở ứng dụng xác thực trên điện thoại và nhập mã 6 số đang hiện cho Skipli Social Media."}</p>
+      <p>{backup ? "Nhập một mã dự phòng (dạng xxxx-xxxx). Mỗi mã chỉ dùng được một lần." : "Mở ứng dụng xác thực trên điện thoại và nhập mã 6 số đang hiện cho Virral."}</p>
       <label className="field">
         <span className="field-label">{backup ? "Mã dự phòng" : "Mã xác thực"}</span>
         {backup ? (

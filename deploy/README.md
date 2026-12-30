@@ -16,7 +16,7 @@ Máy: VPS Ubuntu 4 vCPU / 8 GB RAM / 80 GB ổ, đã cài Docker. Video GPU vẫ
    POSTGRES_PASSWORD=<mật khẩu riêng>
    ACCOUNTS=1  SIGNUP=1  ADMIN_EMAIL=...  ADMIN_PASSWORD=...
    ```
-   Cùng các khoá đang dùng ở máy dev: Firebase, `STORAGE_*`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `SMTP_*`, Stripe, `VIDEO_WORKER_*`.
+   Cùng các khoá đang dùng ở máy dev: Firebase, `STORAGE_*`, `DEEPSEEK_API_KEY` (viết bài và báo cáo; không có thì dùng Groq), `GROQ_API_KEY`, `GEMINI_API_KEY` (ảnh và video), `SMTP_*`, Stripe, `VIDEO_WORKER_*`.
 4. Chạy: `cd deploy && docker compose --profile https up -d --build`. Caddy tự lấy chứng chỉ HTTPS.
 5. Cấu hình GoClaw một lần (mục 4). Lúc đó mở GoClaw qua SSH tunnel: `ssh -L 18790:localhost:18790 <server>` rồi vào `http://localhost:18790`.
 6. Vào `https://<DOMAIN>`, đăng nhập admin, kiểm tra trang admin: "Tài khoản dùng thử mỗi IP" = 0, bấm "Sao lưu ngay" để thử bucket.

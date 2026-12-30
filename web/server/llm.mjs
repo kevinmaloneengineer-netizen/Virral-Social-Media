@@ -1,45 +1,89 @@
-// Direct calls to an OpenAI-compatible API (Groq) when GROQ_API_KEY is set: the in-app assistant
-// and the jobs that need no tools. Going through GoClaw adds ~13k tokens of agent prompt and tool
-// schemas per call, over Groq's free 8k tokens/minute; a skill's SKILL.md alone is ~1k.
+// Direct calls to OpenAI-compatible APIs for text: the in-app assistant and the jobs that need no
+// tools. DeepSeek first when DEEPSEEK_API_KEY is set (cheap, no tight per-minute cap), Groq when it
+// fails or isn't set. Going through GoClaw adds ~13k tokens of agent prompt and tool schemas per call,
+// over Groq's free 8k tokens/minute; a skill's SKILL.md alone is ~1k. Photos and videos stay on Gemini
+// (vision.mjs, watch.mjs).
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WEB_ROOT } from "./config.mjs";
 
-const MODELS = (process.env.ASSISTANT_MODELS ?? "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b").split(",");
+const GROQ_MODELS = (process.env.ASSISTANT_MODELS ?? "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b").split(",");
 const TPM = Number(process.env.LLM_TOKENS_PER_MINUTE) || 8000;
+/** DeepSeek's context is 64k+ tokens and it has no per-minute token cap: a long request still fits. */
+const DEEPSEEK_BUDGET = 48_000;
 export const SKILLS_DIR = process.env.SKILLS_DIR ?? path.resolve(WEB_ROOT, "../skills");
 
-export const directEnabled = () => !!process.env.GROQ_API_KEY;
+const deepseekKey = () => process.env.DEEPSEEK_API_KEY?.trim() || undefined;
+const groqKey = () => process.env.GROQ_API_KEY?.trim() || undefined;
+
+/** A text model can be called directly (no GoClaw agent). */
+export const directEnabled = () => !!(deepseekKey() || groqKey());
+/** Videos can be watched (Gemini) and their audio transcribed (Groq Whisper): unchanged by DeepSeek. */
+export const watchEnabled = () => !!groqKey();
+/** How many tokens one request may send: DeepSeek's room when it answers first, Groq's minute cap otherwise. */
+export const inputBudget = () => (deepseekKey() ? DEEPSEEK_BUDGET : TPM);
 
 /** Rough token count for Vietnamese text (it tokenizes at ~2.5 characters per token). */
 export const estimateTokens = (text) => Math.ceil(text.length / 2.5);
 
+/** One call to an OpenAI-compatible chat API. Throws an Error with `status` (0 = network / timeout). */
+async function chat(base, key, model, body, { signal, maxTokens, timeoutMs }) {
+  // Reasoning tokens count as output: keep thinking short so the answer fits.
+  const reasoning = model.startsWith("openai/") ? { reasoning_effort: "low" } : model.startsWith("qwen/") ? { reasoning_effort: "none" } : {};
+  let res;
+  try {
+    res = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.6, ...reasoning, ...body }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw Object.assign(new Error(`network error (${e instanceof Error ? e.message : e})`), { status: 0 });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}: ${data.error?.message ?? res.statusText}`), { status: res.status });
+  return data;
+}
+
 /**
- * One chat completion. Each model has its own per-minute cap, so a rate-limited model hands over
- * to the next one; when all are capped, wait for the minute window to refill and try once more.
+ * One chat completion. DeepSeek first (when set); on any failure the same request goes to Groq.
+ * On Groq each model has its own per-minute cap, so a rate-limited model hands over to the next one;
+ * when all are capped, wait for the minute window to refill and try once more.
  * @returns the assistant message ({ content, tool_calls? })
  */
 export async function complete(body, { signal, maxTokens = 1200, timeoutMs = 90_000, waitMs = 15_000 } = {}) {
-  const key = process.env.GROQ_API_KEY;
   let lastError;
   let tries = 0;
+  const ds = deepseekKey();
+  if (ds) {
+    const model = process.env.DEEPSEEK_MODEL ?? "deepseek-chat";
+    tries++;
+    try {
+      // DeepSeek answers at most 8k tokens.
+      const data = await chat(process.env.DEEPSEEK_API_BASE ?? "https://api.deepseek.com", ds, model, body, { signal, maxTokens: Math.min(maxTokens, 8000), timeoutMs });
+      return { ...(data.choices?.[0]?.message ?? {}), usage: data.usage ?? null, meta: { provider: "deepseek", model, tries, waited: false } };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      lastError = e;
+      console.warn(`[llm] deepseek failed${groqKey() ? ", trying Groq" : ""}: ${e instanceof Error ? e.message : e}`);
+      if (!groqKey()) throw e;
+    }
+  }
+  const key = groqKey();
   for (const pass of [0, 1]) {
-    for (const model of MODELS) {
+    for (const model of GROQ_MODELS) {
       tries++;
-      // Reasoning tokens count as output: keep thinking short so the answer fits.
-      const reasoning = model.startsWith("openai/") ? { reasoning_effort: "low" } : model.startsWith("qwen/") ? { reasoning_effort: "none" } : {};
-      const res = await fetch(`${process.env.ASSISTANT_API_BASE ?? "https://api.groq.com/openai/v1"}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.6, ...reasoning, ...body }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) return { ...(data.choices?.[0]?.message ?? {}), usage: data.usage ?? null, meta: { model, tries, waited: pass > 0 } };
-      lastError = new Error(`HTTP ${res.status}: ${data.error?.message ?? res.statusText}`);
-      // 429 = per-minute cap, 413 = this model's single-request cap: both may pass on another model.
-      if (res.status !== 429 && res.status !== 413) throw lastError;
+      try {
+        const data = await chat(process.env.ASSISTANT_API_BASE ?? "https://api.groq.com/openai/v1", key, model, body, { signal, maxTokens, timeoutMs });
+        return { ...(data.choices?.[0]?.message ?? {}), usage: data.usage ?? null, meta: { provider: "groq", model, tries, waited: pass > 0 } };
+      } catch (e) {
+        lastError = e;
+        // 429 = per-minute cap, 413 = this model's single-request cap: both may pass on another model.
+        if (e.status !== 429 && e.status !== 413) throw e;
+      }
     }
     if (!pass) await new Promise((r) => setTimeout(r, waitMs));
   }
@@ -80,7 +124,7 @@ export async function runSkill({ skill, from, prompt, signal, lang = "vi", engli
   // English interface: the skill's "in Vietnamese" (tips and notes for the owner) become English too.
   const method = await skillInstructions(skill, from);
   const system = `${englishUi ? method.replace(/\bin Vietnamese\b/gi, "in English") : method}\n\nYou cannot run tools or scripts here: the data is already collected and given in the request. Answer directly in the output format above.`;
-  const room = TPM - estimateTokens(system + prompt) - 200;
+  const room = inputBudget() - estimateTokens(system + prompt) - 200;
   if (room < 1200) throw new Error("Nội dung gửi cho AI quá dài, hãy rút gọn bớt thông tin.");
   const msg = await complete({ messages: [{ role: "system", content: system }, { role: "user", content: prompt }] }, { signal, maxTokens: Math.min(6000, room) });
   // Same rule as the UI copy: no dashes joining ideas ("Món A – mô tả" becomes "Món A: mô tả").

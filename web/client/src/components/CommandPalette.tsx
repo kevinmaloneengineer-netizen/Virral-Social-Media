@@ -7,6 +7,8 @@ import { ago } from "../lib/format.ts";
 import { FLOWS } from "../lib/workflows.js";
 import { ToolIcon } from "../lib/toolIcons.tsx";
 import { translate } from "../lib/i18n.js";
+import { creditLabel, creditsFor, useCreditCosts } from "../lib/creditCosts.ts";
+import { topTools } from "../lib/toolUsage.ts";
 import { Bookmark, Clock, Library, Moon, Search, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -50,6 +52,8 @@ export default function CommandPalette({ open, onClose, onToggleTheme }: { open?
     api("/library?kind=saved").then(({ items }) => setSaved(items), () => setSaved([]));
   }, [open]);
 
+  const costs = useCreditCosts();
+  const top = useMemo(() => topTools(jobs, 5), [jobs]);
   const items = useMemo((): PaletteItem[] => {
     const terms = fold(q).split(/\s+/).filter(Boolean);
     const all: PaletteItem[] = [
@@ -57,7 +61,12 @@ export default function CommandPalette({ open, onClose, onToggleTheme }: { open?
         const skill = skillByType(j.type);
         return { group: "Recent results", key: `j-${j.id}`, label: j.title, hint: `${tr(STATUS[j.status])} · ${tr(ago(j.createdAt))}`, tone: skill?.tone, toolId: skill?.id, to: `/aisocialmedia/runs/${j.id}`, words: "" };
       }),
-      ...SKILLS.map((s) => ({ group: "Tools", key: `s-${s.id}`, label: s.title, desc: s.pitch, hint: s.status === "soon" ? "Coming soon" : tr(s.eta), tone: s.tone, toolId: s.id, to: s.path, words: `${s.short} ${s.pitch}` })),
+      // Before a search, the person's most used tools come first.
+      ...(terms.length ? SKILLS : [...top.map((id) => SKILLS.find((x) => x.id === id)).filter((x) => x !== undefined), ...SKILLS.filter((x) => !top.includes(x.id))]).map((s) => {
+        const credits = creditsFor(costs, s.type);
+        const hint = s.status === "soon" ? "Coming soon" : [tr(s.eta), credits ? creditLabel(credits) : ""].filter(Boolean).join(" · ");
+        return { group: "Tools", key: `s-${s.id}`, label: s.title, desc: s.pitch, hint, tone: s.tone, toolId: s.id, to: s.path, words: `${s.short} ${s.pitch}` };
+      }),
       ...FLOWS.map((f) => ({ group: "Quick start", key: `f-${f.id}`, label: f.title, desc: f.hint, icon: Zap, to: f.to, words: f.hint })),
       ...(terms.length ? saved.slice(0, 30) : []).map((x) => ({ group: "Saved posts", key: `l-${x.id}`, label: x.title, desc: (x.tags ?? []).join(", "), icon: Bookmark, to: `/aisocialmedia/library?kind=saved&q=${encodeURIComponent(x.title)}`, words: x.body?.slice(0, 300) })),
       { group: "Settings", key: "theme", label: "Switch light / dark mode", icon: Moon, run: onToggleTheme, words: "giao dien sang toi dark light theme" },
@@ -71,7 +80,7 @@ export default function CommandPalette({ open, onClose, onToggleTheme }: { open?
       const words = fold(`${it.label} ${it.words} ${en(it.label)} ${en(it.desc)}`);
       return terms.every((t) => words.includes(t));
     }).slice(0, 40);
-  }, [q, jobs, saved, onToggleTheme]);
+  }, [q, jobs, saved, onToggleTheme, costs, top]);
 
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
@@ -107,7 +116,7 @@ export default function CommandPalette({ open, onClose, onToggleTheme }: { open?
       <div className="cmdk" role="dialog" aria-modal="true" aria-label="Quick search">
         <div className="cmdk-search">
           <Search size={18} aria-hidden="true" />
-          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Search tools, past results and saved posts" aria-label="Quick search" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={items[active]?.key} />
+          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Search tools, results, saved posts" aria-label="Quick search" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={items[active]?.key} />
           <kbd>Esc</kbd>
         </div>
         <div className="cmdk-list" id="cmdk-list" role="listbox" ref={list}>

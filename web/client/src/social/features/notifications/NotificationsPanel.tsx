@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { AlertTriangle, BellOff, CheckCircle2, Clock3, MessageSquareWarning, Sparkles, Unplug } from 'lucide-react'
+import { AlertTriangle, BellOff, CheckCircle2, Clock3, MessageSquareWarning, Sparkles, Star, Unplug } from 'lucide-react'
 import type { Notice } from '@/lib/types.ts'
 import { STATUS, skillByType } from '@/lib/constants.js'
 import { useNotificationActions, useNotifications } from '@social/api/hooks'
@@ -14,6 +14,7 @@ const ICONS: Record<NotificationType, { icon: React.ComponentType<{ className?: 
   changes_requested: { icon: MessageSquareWarning, cls: 'bg-warning-50 text-warning-700' },
   publish_failed: { icon: AlertTriangle, cls: 'bg-danger-50 text-danger-600' },
   account_expired: { icon: Unplug, cls: 'bg-warning-50 text-warning-700' },
+  low_review: { icon: Star, cls: 'bg-danger-50 text-danger-600' },
 }
 
 /** A finished Content run's icon, by how it ended. */
@@ -43,7 +44,8 @@ export function NotificationsPanel({ onNavigate, runs = [], onRunsRead }: { onNa
   const go = (n: AppNotification) => {
     if (!n.read) markRead.mutate(n.id)
     onNavigate()
-    if (n.postId) navigate(`/aisocialmedia/posts/${n.postId}`)
+    if (n.type === 'low_review') navigate(n.commentId ? `/aisocialmedia/inbox?comment=${n.commentId}` : '/aisocialmedia/inbox')
+    else if (n.postId) navigate(`/aisocialmedia/posts/${n.postId}`)
     else if (n.accountId) navigate('/aisocialmedia/channels')
   }
 

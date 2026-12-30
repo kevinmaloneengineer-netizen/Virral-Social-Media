@@ -22,7 +22,7 @@ async function call<T>(path: string, init?: { body?: unknown; method?: 'GET' | '
       credentials: 'same-origin',
     })
   } catch {
-    throw new ApiError('Can’t reach Skipli. Check your connection and try again.', 'offline')
+    throw new ApiError('Can’t reach Virral. Check your connection and try again.', 'offline')
   }
   const data = await res.json().catch(() => null)
   if (res.status === 413) throw new ApiError('That file is too big to upload. Try a smaller photo or a shorter video.', 'too_large')

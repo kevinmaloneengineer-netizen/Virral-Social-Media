@@ -1,7 +1,8 @@
-import { ArrowRight, Play, X } from "lucide-react";
+import { ArrowRight, Play, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Skill } from "../lib/constants.js";
+import { creditLabel } from "../lib/creditCosts.ts";
 import { translate } from "../lib/i18n.js";
 import { tutorialFor } from "../lib/tutorials.ts";
 import SkillArt from "./SkillArt.tsx";
@@ -17,14 +18,15 @@ const CLIPS = new Set([
 const en = (s: string) => translate(s)?.trim() || s;
 const clipUrl = (id: string, ext: "mp4" | "jpg") => `${import.meta.env.BASE_URL}tool-videos/${id}.${ext}`;
 
-export type CardTool = { skill: Skill; topic: string; badge?: string };
+/** `credits`: what one run takes, shown only to accounts that pay per run. */
+export type CardTool = { skill: Skill; topic: string; badge?: string; credits?: number | null };
 
 /**
  * One tool in the grid: the poster at rest, a short muted clip while the mouse is over the card,
  * a ▶ button for the full tutorial. The card itself opens the tool.
  */
 export function ToolCard({ tool, onPlay }: { tool: CardTool; onPlay: (t: CardTool) => void }) {
-  const { skill, topic, badge } = tool;
+  const { skill, topic, badge, credits } = tool;
   const [hovered, setHovered] = useState(false);
   const clip = useRef<HTMLVideoElement>(null);
   const hasClip = CLIPS.has(skill.id);
@@ -62,7 +64,15 @@ export function ToolCard({ tool, onPlay }: { tool: CardTool; onPlay: (t: CardToo
         )}
       </span>
       <span className="tc-card-body">
-        <small>{topic}</small>
+        <span className="tc-card-meta">
+          <small>{topic}</small>
+          {credits ? (
+            <span className="tc-credit" title="Credits one run takes">
+              <Zap aria-hidden="true" />
+              {creditLabel(credits)}
+            </span>
+          ) : null}
+        </span>
         <b>{skill.title}</b>
         <span className="tc-card-pitch">{skill.pitch}</span>
       </span>
