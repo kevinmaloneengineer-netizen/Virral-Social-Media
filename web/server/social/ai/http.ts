@@ -3,7 +3,7 @@
  * Vite dev server (server/ai/vitePlugin.ts) and as Vercel functions (api/ai/*).
  */
 import { captions, chat, plan, replies } from './handlers'
-import { AiUnavailableError } from './providers'
+import { AiUnavailableError, HubAiError } from './providers'
 import { AiGuardError, clampBody, guardAi } from './guard'
 import { readSession, type CreditKind } from '../session'
 
@@ -39,17 +39,26 @@ export async function handleAi(action: string, request: Request): Promise<Respon
     return json(400, { error: 'Invalid JSON body.' })
   }
   try {
+    // A Virral hub business: through the hub's /ai/run, which charges its credits (no credits here).
+    const hub = readSession(request)?.hub
+    const via = hub ? { url: hub.url, secret: hub.secret, userId: hub.userId, businessId: hub.businessId } : undefined
     const result =
-      action === 'captions' ? await captions(body) : action === 'chat' ? await chat(body) : action === 'plan' ? await plan(body) : await replies(body)
+      action === 'captions' ? await captions(body, via) : action === 'chat' ? await chat(body, via) : action === 'plan' ? await plan(body, via) : await replies(body, via)
     // Credits only for an answer. Someone else spending the last credits meanwhile doesn't take the answer away.
     if (kind && credits) await credits.charge(kind).catch((e) => console.warn(`[ai] ${action}: not charged: ${e instanceof Error ? e.message : e}`))
     return json(200, result)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     console.error(`[ai] ${action} error: ${message}`)
+    // The hub's answer is passed on as it is (402 no credits, 429 too many, 403, 503 no AI…).
+    if (e instanceof HubAiError) {
+      const res = json(e.status, { error: e.message, code: e.code, ...(e.retryAfter ? { retryAfter: e.retryAfter } : {}) })
+      if (e.retryAfter) res.headers.set('retry-after', String(e.retryAfter))
+      return res
+    }
     // Don't leak provider details to the browser; the server log has them.
     return json(e instanceof AiUnavailableError ? 503 : 502, {
-      error: e instanceof AiUnavailableError && message.startsWith('AI is not set up') ? message : 'Skipli AI is busy right now. Please try again in a moment.',
+      error: e instanceof AiUnavailableError && message.startsWith('AI is not set up') ? message : 'Virral AI is busy right now. Please try again in a moment.',
     })
   }
 }

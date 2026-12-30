@@ -258,7 +258,7 @@ export async function createApp(config, adapter) {
   const facebook = createFacebookSource(config.facebook);
   // Tests build a config without `video`: keep their files out of the repo.
   // Skipli Social's pages (posts, calendar, approvals, inbox, channels…): ./social/host.mjs.
-  const social = await createSocial({ db: config.socialDb ?? null, prefix: config.firebase?.prefix ?? "", dataDir: config.video?.dataDir ?? path.join(tmpdir(), `skipli-social-${process.pid}`), store, billing, fb, mailer });
+  const social = await createSocial({ db: config.socialDb ?? null, prefix: config.firebase?.prefix ?? "", dataDir: config.video?.dataDir ?? path.join(tmpdir(), `skipli-social-${process.pid}`), store, billing, fb, mailer, hub: config.hub ?? null });
   // Settings → Team in Skipli Social Media: email invites, roles, removing people (./team.mjs).
   const team = accounts ? createTeam({ store, mailer, accounts, social }) : null;
   const video = createVideoService(config.video ?? { dataDir: path.join(tmpdir(), `skipli-video-${process.pid}`), timeoutMs: 60_000, mock: config.goclaw.mock });

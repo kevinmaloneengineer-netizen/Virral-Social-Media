@@ -17,6 +17,33 @@ export interface CompletionRequest {
   json?: boolean
   /** Short label for the server log. */
   label: string
+  /**
+   * A Virral hub business: the call goes to the hub's /ai/run (which picks the provider and charges the
+   * business's credits) and never to this server's own provider keys.
+   */
+  hub?: HubAiCall
+}
+
+/** The hub call's who and what (server/social/session.ts HubSession, plus the priced action). */
+export interface HubAiCall {
+  url: string
+  secret: string
+  userId: string
+  businessId: string
+  action: 'captions' | 'plan' | 'chat' | 'replies'
+}
+
+/** The hub refused or couldn't answer: its status and code are passed on to the browser. */
+export class HubAiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly retryAfter?: number
+  constructor(status: number, code: string, message: string, retryAfter?: number) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.retryAfter = retryAfter
+  }
 }
 
 export interface Completion {
@@ -43,6 +70,7 @@ class ProviderError extends Error {
 }
 
 export async function complete(req: CompletionRequest): Promise<Completion> {
+  if (req.hub) return viaHub(req, req.hub)
   const providers: { id: AiProvider; key: string | undefined; run: (r: CompletionRequest, key: string) => Promise<Omit<Completion, 'provider'>> }[] = [
     { id: 'deepseek', key: env('DEEPSEEK_API_KEY'), run: deepseek },
     { id: 'gemini', key: env('GEMINI_API_KEY'), run: gemini },
@@ -70,6 +98,77 @@ export async function complete(req: CompletionRequest): Promise<Completion> {
     }
   }
   throw new AiUnavailableError(`All AI providers failed. ${failures.join(' | ')}`)
+}
+
+// ── Virral hub (/ai/run) ──────────────────────────────────────────────────
+
+/** The hub may try several providers before it answers. */
+const HUB_TIMEOUT_MS = 60_000
+
+/**
+ * One call to the hub's /ai/run: exactly one request (one charge), no retry and no fallback to this
+ * server's keys. Contract: main-hub-backend README "AI" and docs/connect-a-service.md step 3.
+ */
+async function viaHub(req: CompletionRequest, hub: HubAiCall): Promise<Completion> {
+  const input: any[] = [{ role: 'system', content: req.system }]
+  for (const m of req.messages) {
+    if (m.role === 'user') input.push({ role: 'user', content: m.text })
+    else if (m.role === 'assistant') {
+      const msg: any = { role: 'assistant' }
+      if (m.text) msg.content = m.text
+      // Sent back exactly as the hub gave them (signature included), each answered right after by its tool message.
+      if (m.toolCalls?.length) msg.toolCalls = m.toolCalls.map((c) => ({ id: c.id, name: c.name, arguments: c.args, ...(c.signature ? { signature: c.signature } : {}) }))
+      input.push(msg)
+    } else input.push({ role: 'tool', toolCallId: m.callId, content: JSON.stringify(m.result ?? null) })
+  }
+  const body: any = { businessId: hub.businessId, service: 'social', action: hub.action, input, output: req.json ? 'json' : 'text' }
+  if (req.tools?.length) body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }))
+
+  const started = Date.now()
+  let res: Response
+  try {
+    res = await fetch(`${hub.url}/ai/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-service-secret': hub.secret, 'x-user-id': hub.userId, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify(body),
+      // It carries the service secret: never follow a redirect.
+      redirect: 'error',
+      signal: AbortSignal.timeout(HUB_TIMEOUT_MS),
+    })
+  } catch (e) {
+    console.warn(`[ai] ${req.label} → hub failed in ${Date.now() - started}ms: ${e instanceof Error ? e.message : e}`)
+    throw new HubAiError(503, 'ai_unavailable', 'Virral AI is busy right now. Please try again in a moment.')
+  }
+  const data: any = await res.json().catch(() => null)
+  if (!res.ok) {
+    const code = typeof data?.code === 'string' ? data.code : 'ai_unavailable'
+    console.warn(`[ai] ${req.label} → hub ${res.status} ${code} in ${Date.now() - started}ms`)
+    throw new HubAiError(res.status, code, hubMessage(res.status, code), Number(data?.retryAfter) || undefined)
+  }
+  console.log(`[ai] ${req.label} → hub (${data?.provider ?? '?'}) ok in ${Date.now() - started}ms, ${data?.creditsCharged ?? 0} credit(s)`)
+  const text = data?.type === 'json' ? JSON.stringify(data.data ?? null) : String(data?.text ?? '')
+  const toolCalls: AiToolCall[] = Array.isArray(data?.toolCalls)
+    ? data.toolCalls.map((c: any) => ({ id: String(c.id), name: c.name, args: typeof c.arguments === 'string' ? safeJson(c.arguments) : (c.arguments ?? {}), ...(c.signature ? { signature: c.signature } : {}) }))
+    : []
+  const provider = (['deepseek', 'gemini', 'groq'] as const).find((p) => p === data?.provider) ?? 'deepseek'
+  return { text: text.trim(), toolCalls, provider }
+}
+
+function safeJson(text: string): Record<string, unknown> {
+  try {
+    return JSON.parse(text) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+/** What the person reads for each hub answer (the hub's own wording stays in the server log). */
+function hubMessage(status: number, code: string) {
+  if (status === 402) return 'This business is out of credits. Add credits in Virral, then try again.'
+  if (status === 429) return 'Virral AI is getting a lot of requests from this business. Please wait a minute and try again.'
+  if (status === 403) return code === 'not_member' ? 'You’re not a member of this business.' : 'You can’t use AI for this business.'
+  if (status === 401) return 'Please sign in again.'
+  return 'Virral AI is busy right now. Please try again in a moment.'
 }
 
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<any> {

@@ -22,9 +22,9 @@ export class AiGuardError extends Error {
 /** Throws AiGuardError when the caller isn't signed in or the restaurant is over its hourly limit. */
 export async function guardAi(request: Request): Promise<void> {
   const session = readSession(request)
-  if (!session) throw new AiGuardError('Please sign in to use Skipli AI.', 401)
+  if (!session) throw new AiGuardError('Please sign in to use Virral AI.', 401)
   const key = `${session.r.replace(/[^\w-]/g, '_')}_${new Date().toISOString().slice(0, 13).replace(/\D/g, '')}`
-  if ((await count(key)) > HOURLY_LIMIT) throw new AiGuardError('You’ve used Skipli AI a lot this hour. Please try again a bit later.', 429)
+  if ((await count(key)) > HOURLY_LIMIT) throw new AiGuardError('You’ve used Virral AI a lot this hour. Please try again a bit later.', 429)
 }
 
 async function count(key: string): Promise<number> {
@@ -45,5 +45,10 @@ export function clampBody(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) : value
   if (depth > 8 || value === null || typeof value !== 'object') return value
   if (Array.isArray(value)) return value.slice(0, 40).map((v) => clampBody(v, depth + 1))
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, clampBody(v, depth + 1)]))
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([k, v]) =>
+      // A chat's messages: the newest count, so keep the last 40 (handlers.ts trim() then starts on a user turn).
+      [k, k === 'messages' && Array.isArray(v) ? v.slice(-40).map((m) => clampBody(m, depth + 2)) : clampBody(v, depth + 1)],
+    ),
+  )
 }

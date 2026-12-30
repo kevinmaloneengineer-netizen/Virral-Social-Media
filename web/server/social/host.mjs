@@ -24,10 +24,10 @@ export const restaurantOf = (user) => `acct_${String(user.id).replace(/[^\w-]/g,
  *   store: the app's accounts (team members find their owner), billing: credits for the paid AI actions,
  *   fb: the Content Facebook connect, whose Pages move to Channels on the owner's next visit
  */
-export async function createSocial({ db, prefix, dataDir, store = null, billing = null, fb = null, mailer = null, publicUrl = process.env.PUBLIC_URL ?? "" }) {
+export async function createSocial({ db, prefix, dataDir, store = null, billing = null, fb = null, mailer = null, hub = null, publicUrl = process.env.PUBLIC_URL ?? "" }) {
   const { configureSocial } = await import("./config.ts");
   configureSocial({ db, prefix: `${prefix}social_`, dataDir });
-  const [{ route }, { toRequest, sendResponse }, { attachSession }, { ensureRestaurant, restaurantExists, withRestaurant, OWNER_ID }, { mediaFilePath }] = await Promise.all([
+  const [{ route }, { toRequest, sendResponse }, { attachSession }, { ensureRestaurant, restaurantExists, syncProfile, withRestaurant, OWNER_ID }, { mediaFilePath }] = await Promise.all([
     import("./routes.ts"),
     import("./node.ts"),
     import("./session.ts"),
@@ -53,7 +53,7 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
           const one = reviews.length === 1;
           const lead = one ? `${reviews[0].author} left a ${reviews[0].rating}-star review of ${place} on Google.` : `${reviews.length} new 1 to 2 star reviews of ${place} on Google.`;
           const lines = reviews.slice(0, 5).map((v) => `${"★".repeat(v.rating)}${"☆".repeat(5 - v.rating)} ${v.author}${v.text ? `: “${v.text.slice(0, 280)}”` : ""}`);
-          const tail = "A quick, calm reply shows other customers you care. Skipli Social Media can suggest one in the Inbox.";
+          const tail = "A quick, calm reply shows other customers you care. Virral can suggest one in the Inbox.";
           await mailer.send({
             to: owner.email,
             subject: one ? `${reviews[0].rating}★ review on Google: reply to ${reviews[0].author}` : `${reviews.length} low reviews on Google need a reply`,
@@ -71,6 +71,8 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
         }
       : null,
   );
+  /** The hub profile last copied into each restaurant (this process): unchanged ones aren't read again. */
+  const profiles = new Map();
   /** Team members already in their restaurant's people list, by what they look like (this process). */
   const synced = new Map();
 
@@ -140,21 +142,27 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
    * Virral hub step 1: a business the hub created (server/hubAuth.mjs readBusiness). Sent again, it keeps
    * everything already there.
    */
-  async function receiveBusiness({ businessId, name, timezone, ownerUserId, ownerName }) {
-    await ensureRestaurant(businessId, name, ownerName ?? "", { ownerId: ownerUserId, timezone });
+  async function receiveBusiness({ businessId, name, type, timezone, ownerUserId, ownerName }) {
+    await ensureRestaurant(businessId, name, ownerName ?? "", { ownerId: ownerUserId, timezone, hub: true, type });
   }
 
   /**
    * /api/social/* for someone the Virral hub signed in (server/hubAuth.mjs identify): the business is the
-   * restaurant, the hub's user id is the person, the hub's role decides what they may do. No credits here
-   * (the hub charges them), and AI waits for the hub's /ai/run (step 2).
-   * @param {{ userId: string, businessId: string, role: "owner" | "manager" | "staff", name: string }} who
+   * restaurant, the hub's user id is the person, the hub's role decides what they may do. The hub owns the
+   * business's profile (copied in when it changes), and AI goes through the hub's /ai/run, which charges
+   * the credits: no credits here.
+   * @param {{ userId: string, businessId: string, role: "owner" | "manager" | "staff", name: string, profile: object | null }} who
    */
   async function hubApi(req, res, next, who) {
     try {
       const r = who.businessId;
       if (!(await restaurantExists(r))) return res.status(404).json({ error: "This business isn’t ready in AI Social Media yet. Try again in a minute.", code: "business_not_found" });
-      if (/^\/api\/social\/ai\//.test(req.path)) return res.status(503).json({ error: "AI isn’t available for this business yet.", code: "ai_unavailable" });
+      // Name, time zone, phone, website and address from the hub: written only when one changed.
+      const profileKey = who.profile && JSON.stringify(who.profile);
+      if (profileKey && profiles.get(r) !== profileKey) {
+        await syncProfile(r, who.profile);
+        profiles.set(r, profileKey);
+      }
       // The person in the restaurant's people list, with the hub's name and role. The restaurant's own
       // owner stays its owner; other hub owners work as managers (one owner per restaurant here).
       const key = `${who.name}|${who.role}`;
@@ -163,7 +171,7 @@ export async function createSocial({ db, prefix, dataDir, store = null, billing 
         synced.set(`${r}/${who.userId}`, key);
       }
       const request = await toRequest(req);
-      attachSession(request, { r, u: who.userId, self: `http://127.0.0.1:${req.socket.localPort}` });
+      attachSession(request, { r, u: who.userId, self: `http://127.0.0.1:${req.socket.localPort}`, hub: hub ? { url: hub.url, secret: hub.secret, userId: who.userId, businessId: r } : undefined });
       await sendResponse(await route(req.path, request), res);
     } catch (e) {
       next(e);

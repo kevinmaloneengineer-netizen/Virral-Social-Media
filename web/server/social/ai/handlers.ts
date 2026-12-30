@@ -4,7 +4,11 @@
  */
 import { AGENT_TOOLS, type AiContext, type AiMessage, type CaptionsBody, type CaptionsResult, type ChatBody, type ChatResult, type PlanBody, type PlanResult, type RepliesBody, type RepliesResult } from '@social/api/ai-protocol'
 import type { PlannedPost } from '@social/api/types'
-import { complete } from './providers'
+import { complete, type HubAiCall } from './providers'
+
+/** A Virral hub business's AI goes through the hub (./providers.ts viaHub); missing for this app's own accounts. */
+type Via = Omit<HubAiCall, 'action'> | undefined
+const through = (via: Via, action: HubAiCall['action']) => (via ? { hub: { ...via, action } } : {})
 
 const VOICE: Record<string, string> = {
   friendly: 'warm and friendly, like a host greeting regulars',
@@ -45,7 +49,7 @@ function restaurantLines(c: AiContext) {
     .join('\n')
 }
 
-export async function captions(body: CaptionsBody): Promise<CaptionsResult> {
+export async function captions(body: CaptionsBody, via?: Via): Promise<CaptionsResult> {
   const { request: q, context } = body
   const system = [
     `You write social media captions for ${kindOf(context).page}. Write in American English.`,
@@ -65,7 +69,7 @@ export async function captions(body: CaptionsBody): Promise<CaptionsResult> {
     ? `Rewrite and improve this caption${q.prompt ? `, focusing on: ${q.prompt}` : ''}:\n\n${q.draft}`
     : `Write captions about: ${q.prompt || (context.pageKind === 'news' ? 'today’s top story' : 'today’s special')}`
 
-  const out = await complete({ system, messages: [{ role: 'user', text: ask }], json: true, label: 'captions' })
+  const out = await complete({ system, messages: [{ role: 'user', text: ask }], json: true, label: 'captions', ...through(via, 'captions') })
   let list: unknown
   try {
     list = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).captions
@@ -77,10 +81,10 @@ export async function captions(body: CaptionsBody): Promise<CaptionsResult> {
   return { captions: clean.slice(0, 3), provider: out.provider }
 }
 
-export async function chat(body: ChatBody): Promise<ChatResult> {
+export async function chat(body: ChatBody, via?: Via): Promise<ChatResult> {
   const { context } = body
   const system = [
-    `You are Skipli AI, the assistant inside Skipli Social. This workspace belongs to ${kindOf(context).page}. Owners and their staff use the app to write posts and publish them to Facebook, Instagram, Threads, TikTok and Google Business Profile, with an approval step for staff posts.`,
+    `You are Virral AI, the assistant inside Virral's AI Social Media. This workspace belongs to ${kindOf(context).page}. Owners and their staff use the app to write posts and publish them to Facebook, Instagram, Threads, TikTok and Google Business Profile, with an approval step for staff posts.`,
     restaurantLines(context),
     `You are talking with ${context.user.name} (${context.user.role}). It is now ${context.now} (${context.restaurant.timezone}).`,
     '',
@@ -94,7 +98,7 @@ export async function chat(body: ChatBody): Promise<ChatResult> {
     '- Reply in the language the user writes in.',
   ].join('\n')
 
-  const out = await complete({ system, messages: trim(body.messages), tools: AGENT_TOOLS, label: 'chat' })
+  const out = await complete({ system, messages: trim(body.messages), tools: AGENT_TOOLS, label: 'chat', ...through(via, 'chat') })
   return { message: { text: out.text, toolCalls: out.toolCalls.length ? out.toolCalls : undefined }, provider: out.provider }
 }
 
@@ -130,7 +134,7 @@ const PLAN_VARIETY = {
   business: '- Build the plan around what the owner wrote. Mix in variety (a product or service, behind the scenes, a customer thank-you, a reason to visit this week) when the brief is short.',
 } as const
 
-export async function plan(body: PlanBody): Promise<PlanResult> {
+export async function plan(body: PlanBody, via?: Via): Promise<PlanResult> {
   const { request: q, context } = body
   const start = /^\d{4}-\d{2}-\d{2}$/.test(q.startDate) ? q.startDate : new Date().toISOString().slice(0, 10)
   const end = addDays(start, 6)
@@ -151,7 +155,7 @@ export async function plan(body: PlanBody): Promise<PlanResult> {
     '- Plain text in captions: no Markdown.',
     'Reply with JSON only: {"posts": [{"date": "YYYY-MM-DD", "time": "HH:mm", "title": "short idea name", "caption": "..."}]}',
   ].join('\n')
-  const out = await complete({ system, messages: [{ role: 'user', text: `What's happening this week:\n${q.brief || 'Nothing special, plan a normal week.'}` }], json: true, label: 'plan' })
+  const out = await complete({ system, messages: [{ role: 'user', text: `What's happening this week:\n${q.brief || 'Nothing special, plan a normal week.'}` }], json: true, label: 'plan', ...through(via, 'plan') })
   const raw = jsonOf(out.text)?.posts
   const posts: PlannedPost[] = (Array.isArray(raw) ? raw : [])
     .map((p: any) => ({
@@ -167,7 +171,7 @@ export async function plan(body: PlanBody): Promise<PlanResult> {
   return { posts: posts.map((p) => ({ ...p, title: p.title || p.caption.split(/[.!?\n]/)[0].slice(0, 60) })), provider: out.provider }
 }
 
-export async function replies(body: RepliesBody): Promise<RepliesResult> {
+export async function replies(body: RepliesBody, via?: Via): Promise<RepliesResult> {
   const { comment: c, context } = body
   const review = c.kind === 'review'
   const system = [
@@ -189,7 +193,7 @@ export async function replies(body: RepliesBody): Promise<RepliesResult> {
     .filter(Boolean)
     .join('\n')
   const ask = `${review ? `Review (${c.rating ?? '?'} stars)` : 'Comment'} from ${c.author}:\n${c.text}`
-  const out = await complete({ system, messages: [{ role: 'user', text: ask }], json: true, label: 'replies' })
+  const out = await complete({ system, messages: [{ role: 'user', text: ask }], json: true, label: 'replies', ...through(via, 'replies') })
   const list = jsonOf(out.text)?.replies
   const clean = Array.isArray(list) ? list.filter((r): r is string => typeof r === 'string' && r.trim().length > 0).map((r) => r.trim().slice(0, 1000)) : []
   if (!clean.length) throw new Error('The AI reply could not be read. Please try again.')

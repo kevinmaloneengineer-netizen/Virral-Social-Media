@@ -59,37 +59,48 @@ export function createHubAuth(hub, { fetchFn = fetch, now = Date.now } = {}) {
     }
   }
 
-  /** This person's entry in the business's members list (role, name). Throws HubAuthError 401/403/503. */
-  async function memberOf(token, userId, businessId) {
-    const key = `${userId}|${businessId}`;
-    const hit = cache.get(key);
-    if (hit && now() - hit.at < MEMBER_CACHE_MS) return hit.member;
+  /** GET {HUB_URL}<pathname> with the user's own token. Throws HubAuthError 401/403/503. */
+  async function hubGet(token, pathname, what) {
     let res;
     try {
-      res = await fetchFn(`${hub.url}/businesses/${encodeURIComponent(businessId)}/members`, {
+      res = await fetchFn(`${hub.url}${pathname}`, {
         headers: { authorization: token, accept: "application/json" },
         redirect: "error",
         signal: AbortSignal.timeout(HUB_TIMEOUT_MS),
       });
     } catch (e) {
-      console.warn(`[hub] members of ${businessId} unavailable: ${e instanceof Error ? e.message : e}`);
+      console.warn(`[hub] ${what} unavailable: ${e instanceof Error ? e.message : e}`);
       throw new HubAuthError(503, "hub_unavailable", "Your access can’t be checked right now. Please try again in a minute.");
     }
     if (res.status === 401) throw new HubAuthError(401, "unauthenticated", "Please sign in again.");
     if (res.status === 403 || res.status === 404) throw new HubAuthError(403, "not_member", "You’re not a member of this business.");
     if (!res.ok) throw new HubAuthError(503, "hub_unavailable", "Your access can’t be checked right now. Please try again in a minute.");
     const data = await res.json().catch(() => null);
-    const member = Array.isArray(data?.members) ? data.members.find((m) => m?.userId === userId) : null;
+    if (!data) throw new HubAuthError(503, "hub_unavailable", "Your access can’t be checked right now. Please try again in a minute.");
+    return data;
+  }
+
+  /**
+   * This person in this business: role and name from the members list, and the business's profile
+   * (the hub owns name, time zone, phone, website, address). Both read together, kept together.
+   */
+  async function memberOf(token, userId, businessId) {
+    const key = `${userId}|${businessId}`;
+    const hit = cache.get(key);
+    if (hit && now() - hit.at < MEMBER_CACHE_MS) return hit.member;
+    const id = encodeURIComponent(businessId);
+    const [list, one] = await Promise.all([hubGet(token, `/businesses/${id}/members`, `members of ${businessId}`), hubGet(token, `/businesses/${id}`, `business ${businessId}`)]);
+    const member = Array.isArray(list?.members) ? list.members.find((m) => m?.userId === userId) : null;
     if (!member) throw new HubAuthError(403, "not_member", "You’re not a member of this business.");
     const role = ["owner", "manager", "staff"].includes(member.role) ? member.role : "staff";
-    const entry = { role, name: typeof member.name === "string" ? member.name.slice(0, 80) : "" };
+    const entry = { role, name: typeof member.name === "string" ? member.name.slice(0, 80) : "", profile: profileOf(one?.business) };
     if (cache.size > 5000) cache.clear();
     cache.set(key, { at: now(), member: entry });
     return entry;
   }
 
   /**
-   * Who is calling and for which business: { userId, businessId, role, name }.
+   * Who is calling and for which business: { userId, businessId, role, name, profile }.
    * @param {{ headers: Record<string, string | string[] | undefined> }} req
    */
   async function identify(req) {
@@ -124,6 +135,19 @@ export function hubCors(origins) {
     res.vary("Origin");
     if (req.method === "OPTIONS") return res.status(origin && allowed.has(origin) ? 204 : 403).end();
     next();
+  };
+}
+
+/** The parts of the hub's business that Social keeps a copy of; null when the hub didn't send one. */
+function profileOf(b) {
+  if (!b || typeof b !== "object") return null;
+  const text = (v, max) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  return {
+    name: text(b.name, 120) ?? "",
+    timezone: typeof b.timezone === "string" ? validZone(b.timezone) : null,
+    phone: text(b.phone, 40),
+    website: text(b.website, 300),
+    address: text(b.address, 300),
   };
 }
 

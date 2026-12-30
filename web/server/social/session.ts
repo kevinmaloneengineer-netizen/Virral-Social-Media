@@ -19,6 +19,19 @@ export interface SessionData {
     check(kind: CreditKind): void
     charge(kind: CreditKind): Promise<number | null>
   }
+  /**
+   * A Virral hub business (server/hubAuth.mjs): AI goes through the hub's /ai/run, which charges the
+   * business's credits. Never set for this app's own accounts.
+   */
+  hub?: HubSession
+}
+
+/** What a hub business's AI call needs: the hub's address, this service's secret and who is acting. */
+export interface HubSession {
+  url: string
+  secret: string
+  userId: string
+  businessId: string
 }
 
 /** Social AI actions that cost credits (prices in server/billing.mjs CREDIT_COST). */

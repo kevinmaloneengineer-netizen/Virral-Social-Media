@@ -33,7 +33,7 @@ async function current(restaurantId: string) {
   if (hit && hit.rev === rev) return hit
   const loaded = await store.load(restaurantId)
   if (!loaded) throw new ApiError('This restaurant no longer exists.', 'unauthenticated')
-  if (loaded.db.version !== DB_VERSION) throw new ApiError('This restaurant’s data needs an update. Ask Skipli support.', 'error')
+  if (loaded.db.version !== DB_VERSION) throw new ApiError('This restaurant’s data needs an update. Ask Virral support.', 'error')
   loaded.db.accessLinks ??= []
   cache.set(restaurantId, loaded)
   return loaded
@@ -118,6 +118,27 @@ export const OWNER_ID = 'u_owner'
 export interface NewRestaurant {
   ownerId?: string
   timezone?: string | null
+  /** A Virral hub business (any kind of shop): neutral starter labels instead of restaurant ones. */
+  hub?: boolean
+  /** The hub's business type (nail_salon, restaurant, cafe…): the AI writes for a restaurant only when it is one. */
+  type?: string
+}
+
+/**
+ * Starter placeholders for a hub business: neutral words, and {{business_name}} next to the old
+ * {{restaurant_name}} (kept so captions that already use it still fill in). {{order_link}} reads the
+ * ordering link, which hub businesses don't have: syncProfile fills it with their website.
+ */
+function neutralPlaceholders(list: Db['settings']['placeholders']): Db['settings']['placeholders'] {
+  const out: Db['settings']['placeholders'] = []
+  for (const p of list) {
+    if (p.key === 'restaurant_name') {
+      out.push({ ...p, id: 'ph_business_name', key: 'business_name', label: 'Business name', description: 'Always matches your business profile in Virral.' })
+      out.push({ ...p, label: 'Business name (old key)', description: 'Same as {{business_name}}, kept for captions that already use it.' })
+    } else if (p.key === 'order_link') out.push({ ...p, label: 'Link', description: 'Your website, from your business profile in Virral.' })
+    else out.push(p)
+  }
+  return out
 }
 
 /**
@@ -127,6 +148,7 @@ export interface NewRestaurant {
  */
 export function emptyRestaurant(id: string, name: string, ownerName: string, opts: NewRestaurant = {}): Db {
   const seed = createSeed()
+  const dynamic = seed.settings.placeholders.filter((p) => p.type === 'dynamic')
   const ownerId = opts.ownerId || OWNER_ID
   return {
     ...seed,
@@ -140,21 +162,70 @@ export function emptyRestaurant(id: string, name: string, ownerName: string, opt
     campaigns: [],
     media: [],
     folders: [],
-    // The starter caption templates are generic (only dynamic placeholders): kept.
-    templates: seed.templates,
+    // The starter caption templates are generic (only dynamic placeholders): kept, with {{business_name}} for hub businesses.
+    templates: opts.hub ? seed.templates.map((t) => ({ ...t, caption: t.caption.replace(/\{\{\s*restaurant_name\s*\}\}/g, '{{business_name}}') })) : seed.templates,
     categories: seed.categories,
     comments: [],
     notifications: [],
     settings: {
       ...seed.settings,
       defaults: { ...seed.settings.defaults, hashtags: '', signature: '', useHashtags: false, useSignature: false, requireApproval: false },
-      placeholders: seed.settings.placeholders.filter((p) => p.type === 'dynamic'),
+      placeholders: opts.hub ? neutralPlaceholders(dynamic) : dynamic,
+      // Hub businesses of every kind: the AI prompts say "a local business" unless it serves food.
+      ...(opts.hub ? { ai: { ...seed.settings.ai, pageKind: opts.type === 'restaurant' || opts.type === 'cafe' ? ('restaurant' as const) : ('business' as const) } } : {}),
       reviewerIds: [],
     },
   }
 }
 
 const known = new Set<string>()
+
+/** A hub business's profile: the hub owns these, Social keeps a copy for posts ({{phone}} …). */
+export interface HubProfile {
+  name: string
+  timezone: string | null
+  phone: string | null
+  website: string | null
+  address: string | null
+}
+
+/**
+ * Copies the hub's profile into the restaurant when something differs (one write, only then). Touches
+ * nothing else: posts, channels and settings stay as they are.
+ */
+export async function syncProfile(id: string, p: HubProfile): Promise<boolean> {
+  return serial(id, async () => {
+    const store = await getStore()
+    for (let attempt = 0; ; attempt++) {
+      const hit = await current(id)
+      const r = hit.db.restaurant
+      const next = {
+        name: p.name.trim() || r.name,
+        timezone: p.timezone || r.timezone,
+        phone: p.phone ?? '',
+        website: p.website ?? '',
+        // Hub businesses have no separate ordering link: {{order_link}} ("Link") sends people to the website.
+        orderUrl: p.website ?? '',
+        address: p.address ?? '',
+      }
+      if ((Object.keys(next) as (keyof typeof next)[]).every((k) => r[k] === next[k])) return false
+      const before = hit.db
+      const after: Db = { ...structuredClone(before), restaurant: { ...r, ...next } }
+      try {
+        const rev = await store.save(id, before, after, hit.rev)
+        cache.set(id, { db: structuredClone(after), rev })
+        return true
+      } catch (e) {
+        cache.delete(id)
+        if (e instanceof ConflictError && attempt < 5) {
+          await new Promise((res) => setTimeout(res, (40 + Math.random() * 120) * (attempt + 1)))
+          continue
+        }
+        throw e
+      }
+    }
+  })
+}
 
 /** Whether a restaurant exists (a Virral hub business is only opened once the hub has sent it). */
 export async function restaurantExists(id: string): Promise<boolean> {

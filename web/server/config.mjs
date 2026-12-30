@@ -91,7 +91,15 @@ export function hubConfig(env) {
   if (!url && !secret) return null;
   if (!url || !secret) throw new Error("Set both HUB_URL and HUB_SERVICE_SECRET for Virral hub mode, or neither.");
   if (secret.length < 32) throw new Error("HUB_SERVICE_SECRET must be at least 32 characters.");
-  if (!/^https?:\/\/[^/\s]+/.test(url)) throw new Error("HUB_URL must be an http(s) address.");
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("HUB_URL must be an https address.");
+  }
+  // The service secret goes to the hub with every AI call: https, except on this machine.
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) throw new Error("HUB_URL must be an https address (http only for localhost).");
   const origins = (env.HUB_CORS_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean);
   return { url, secret, origins };
 }
