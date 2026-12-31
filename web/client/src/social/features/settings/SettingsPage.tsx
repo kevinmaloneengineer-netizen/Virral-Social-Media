@@ -25,7 +25,7 @@ const SECTIONS = [
   { id: 'reviewers', label: 'Approval reviewers', icon: UserCheck, description: 'Who approves posts' },
   { id: 'team', label: 'Team', icon: Users, description: 'Invite people by email' },
   { id: 'sign-in', label: 'Your sign-in', icon: KeyRound, description: 'Email and password' },
-  // Skipli dashboard: the Skipli Content account page (password, usage, credits) lives at /social/settings/account.
+  // Virral hub: the Skipli Content account page (password, usage, credits) lives at /social/settings/account.
   { id: 'account', label: 'Account & credits', icon: CreditCard, description: 'Password, usage and credits' },
 ] as const
 
@@ -136,9 +136,18 @@ const PAGE_KINDS: { value: PageKind; label: string }[] = [
 ]
 
 function AiSection({ settings, save }: SectionProps) {
-  const ai = settings.ai
   return (
     <Panel title="AI assistant" description="Your starting point when AI writes captions. You can still change these for each post.">
+      <AiSettingsFields settings={settings} save={save} />
+    </Panel>
+  )
+}
+
+/** The AI choices themselves: also shown in the AI Agent's settings dialog. */
+export function AiSettingsFields({ settings, save }: SectionProps) {
+  const ai = settings.ai
+  return (
+    <div className="space-y-6">
       <Row title="Page type" description="AI writes, plans post times and replies to fit what your page is">
         <Segmented value={ai.pageKind ?? 'restaurant'} onChange={(pageKind) => save({ ai: { ...ai, pageKind } })} options={PAGE_KINDS} />
       </Row>
@@ -172,7 +181,7 @@ function AiSection({ settings, save }: SectionProps) {
           ))}
         </Select>
       </Row>
-    </Panel>
+    </div>
   )
 }
 

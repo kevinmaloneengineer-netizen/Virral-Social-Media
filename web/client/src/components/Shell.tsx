@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowUpRight, BarChart3, BookOpen, Bot, CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Globe, Home,
-  Images, Inbox, LogOut, Megaphone, Mail, Menu, Plug, Settings, Sparkles, Telescope, Users, X,
+  Images, Inbox, LogOut, Megaphone, Mail, Menu, Plug, Settings, Sparkles, Telescope, Users, X, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { useJobs } from "../context/JobsContext.tsx";
 import { cx } from "../lib/cx.ts";
@@ -267,7 +267,7 @@ function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <>
       {!collapsed && (
-        // The business you're working on, in the hub's card (no business dashboard here, so it isn't a way out).
+        // The business you're working on, in the hub's card (no business list here, so it isn't a way out).
         <div className="mx-4 mt-4 mb-1 flex items-center gap-3 rounded-[14px] border border-line bg-surface p-2 pl-3 shadow-sm">
           <span className="min-w-0 flex-1 leading-tight">
             <span className="block text-[11px] font-medium tracking-wide text-ink-subtle uppercase">Business</span>
@@ -299,7 +299,12 @@ export default function Shell() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { toggle } = useTheme();
-  const collapsed = false; // the hub has no collapsed rail
+  // The sidebar folds to an icon rail (desktop); the choice is kept on this browser.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("vx-sidebar") === "rail");
+  const toggleRail = () => setCollapsed((v) => {
+    localStorage.setItem("vx-sidebar", v ? "open" : "rail");
+    return !v;
+  });
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   const [needCredits, setNeedCredits] = useState<string | null>(null);
@@ -342,6 +347,9 @@ export default function Shell() {
       <header className="vx-topbar sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-5 phone:px-2">
         <button type="button" className={cx(ICON_BTN, "hidden size-9 phone:grid")} onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer}>
           <Menu size={20} />
+        </button>
+        <button type="button" className={cx(ICON_BTN, "size-9 phone:hidden")} onClick={toggleRail} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+          {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
         </button>
         <Link to={CONTENT} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[15px] font-medium text-ink no-underline hover:bg-sunken">
           <span className="grid size-9 place-items-center rounded-xl bg-brand-600 text-white"><Megaphone size={19} aria-hidden="true" /></span>

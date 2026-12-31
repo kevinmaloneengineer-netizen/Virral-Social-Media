@@ -1,5 +1,5 @@
 /**
- * Inside the Virral dashboard the business and the signed-in person come from the dashboard,
+ * Inside the Virral hub the business and the signed-in person come from the hub,
  * not from Social's demo restaurant. SocialRoot sets these; the mock API shows them in place of
  * the seed's "Bluebird Noodle House" and its owner "Maya Chen".
  */

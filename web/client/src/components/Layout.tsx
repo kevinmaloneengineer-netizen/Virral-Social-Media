@@ -263,7 +263,7 @@ export default function Layout() {
             </>
           ) : (
             <>
-              <Link className="nav-join" to={CONTENT}>Open dashboard</Link>
+              <Link className="nav-join" to={CONTENT}>Open app</Link>
               <UserMenu />
             </>
           )}
@@ -279,7 +279,7 @@ export default function Layout() {
                 <Link className="nav-signin" to={loginPath(pathname)}>Sign in</Link>
                 <Link className="nav-join" to="/login?signup=1">Create free account</Link>
               </>
-            ) : <Link className="nav-join" to={CONTENT}>Open dashboard</Link>}
+            ) : <Link className="nav-join" to={CONTENT}>Open app</Link>}
           />
         )}
         {menu && (

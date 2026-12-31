@@ -11,6 +11,7 @@ import { Sparkline } from '@social/components/TrendChart'
 import { PLATFORMS, PLATFORM_RULES } from '@social/domain/platforms'
 import { compact, formatWhen } from '@social/lib/format'
 import { PageHeader } from '@social/components/PageHeader'
+import { sample, sampleInsights } from '@social/lib/sample'
 
 export const RANGES = [
   { value: '7', label: '7 days' },
@@ -19,13 +20,17 @@ export const RANGES = [
 ]
 
 export function InsightsPage() {
-  const { data: accounts, isLoading } = useAccounts()
+  const { data: realAccounts, isLoading } = useAccounts()
   const [platform, setPlatform] = useState<Platform | ''>('')
   const [search, setSearch] = useState('')
   const [range, setRange] = useState('30')
-  const { data: published = [] } = usePosts({ statuses: ['published', 'failed'] })
+  const { data: realPublished = [] } = usePosts({ statuses: ['published', 'failed'] })
+  // Mock UI: no channels yet → the demo restaurant's channels and posts, marked as sample.
+  const demo = !isLoading && !realAccounts?.length
+  const accounts = demo ? sample().accounts : realAccounts
+  const published = demo ? sample().posts.filter((p) => p.status === 'published' || p.status === 'failed') : realPublished
   const navigate = useNavigate()
-  const open = (id: string) => navigate(`/aisocialmedia/posts/${id}`)
+  const open = (id: string) => !demo && navigate(`/aisocialmedia/posts/${id}`)
 
   const list = (accounts ?? []).filter((a) => (!platform || a.platform === platform) && a.name.toLowerCase().includes(search.toLowerCase()))
   const present = PLATFORMS.filter((p) => accounts?.some((a) => a.platform === p))
@@ -68,7 +73,7 @@ export function InsightsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {list.map((a) => (
-            <AccountCard key={a.id} account={a} days={Number(range)} />
+            <AccountCard key={a.id} account={a} days={Number(range)} demo={demo} />
           ))}
         </div>
       )}
@@ -110,10 +115,11 @@ export function Delta({ value, suffix = '%' }: { value: number; suffix?: string 
   )
 }
 
-function AccountCard({ account, days }: { account: SocialAccount; days: number }) {
-  const { data } = useInsights(account.id, days)
+function AccountCard({ account, days, demo }: { account: SocialAccount; days: number; demo?: boolean }) {
+  const { data: live } = useInsights(account.id, days, !demo)
+  const data = demo ? sampleInsights(account, days) : live
   return (
-    <Link to={`/aisocialmedia/insights/${account.id}?range=${days}`} className="group min-w-0">
+    <Link to={demo ? '#' : `/aisocialmedia/insights/${account.id}?range=${days}`} onClick={(e) => demo && e.preventDefault()} className="group min-w-0">
       <Card className="h-full p-5 transition-shadow group-hover:shadow-pop">
         <div className="flex items-center gap-3">
           <AccountAvatar account={account} size="lg" />

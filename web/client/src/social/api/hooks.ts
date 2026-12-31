@@ -271,8 +271,8 @@ export function useReplyToComment(postId: ID) {
   })
 }
 
-export const useInsights = (accountId: ID, days: number) =>
-  useQuery({ queryKey: keys.insights(accountId, days), queryFn: () => api.insights.account(accountId, days), placeholderData: keepPreviousData })
+export const useInsights = (accountId: ID, days: number, enabled = true) =>
+  useQuery({ queryKey: keys.insights(accountId, days), queryFn: () => api.insights.account(accountId, days), placeholderData: keepPreviousData, enabled })
 
 // ── Settings ──────────────────────────────────────────────────────────────
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings.get })
@@ -281,6 +281,16 @@ export function useUpdateSettings() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (patch: Partial<Settings>) => api.settings.update(patch),
+    // Show the choice at once; the server's answer replaces it, an error puts the old value back.
+    onMutate: async (patch) => {
+      await qc.cancelQueries({ queryKey: keys.settings })
+      const before = qc.getQueryData<Settings>(keys.settings)
+      if (before) qc.setQueryData<Settings>(keys.settings, { ...before, ...patch })
+      return { before }
+    },
+    onError: (_e, _patch, ctx) => {
+      if (ctx?.before) qc.setQueryData(keys.settings, ctx.before)
+    },
     onSuccess: (s) => {
       qc.setQueryData(keys.settings, s)
       qc.invalidateQueries({ queryKey: keys.notifications })
