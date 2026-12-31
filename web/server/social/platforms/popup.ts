@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The small page a platform's sign-in popup ends on: hands the result to the app window
  * (client/src/social/api/live/liveConnect.ts) and closes. Also the state cookie every
  * sign-in uses against forged callbacks.
@@ -17,7 +17,7 @@ export function finishPopup(result: ConnectResult, setCookie?: string): Response
 <p>${result.ok ? `${label} connected. You can close this window.` : 'Something went wrong. You can close this window.'}</p>
 <script>
   const data = ${data};
-  if (window.opener) { window.opener.postMessage(data, location.origin); window.close(); }
+  if (window.opener) { window.opener.postMessage(data, '*'); window.close(); }
 </script>`
   return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(setCookie ? { 'set-cookie': setCookie } : {}) } })
 }

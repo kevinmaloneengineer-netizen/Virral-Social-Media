@@ -15,6 +15,7 @@ import type { AccessLink } from '@social/api/types'
 import type { Db } from '@social/api/mock/seed'
 import { col, firestore } from '../config'
 import { COLLECTIONS, ConflictError, diffItems, headOf, type RestaurantStore } from './store'
+const docIdOf = (id: string) => id.replace(/\//g, '~')
 
 /** What batches and transactions have in common. */
 type Writer = { set(ref: DocumentReference, data: DocumentData): unknown; delete(ref: DocumentReference): unknown }
@@ -56,12 +57,12 @@ export function createFirestoreStore(): RestaurantStore {
       const writes: ((w: Writer) => void)[] = []
       for (const c of COLLECTIONS) {
         const { upserts, deletes } = diffItems(before?.[c] as { id: string }[] | undefined, after[c] as { id: string }[] | undefined)
-        for (const x of upserts) writes.push((w) => void w.set(ref.collection(c).doc(x.id), x))
-        for (const d of deletes) writes.push((w) => void w.delete(ref.collection(c).doc(d)))
+        for (const x of upserts) writes.push((w) => void w.set(ref.collection(c).doc(docIdOf(x.id)), x))
+        for (const d of deletes) writes.push((w) => void w.delete(ref.collection(c).doc(docIdOf(d))))
       }
       const links = diffItems(before?.accessLinks, after.accessLinks)
-      for (const x of links.upserts) writes.push((w) => void w.set(fs.collection(col('accessLinks')).doc(x.id), { ...x, restaurantId: id }))
-      for (const d of links.deletes) writes.push((w) => void w.delete(fs.collection(col('accessLinks')).doc(d)))
+      for (const x of links.upserts) writes.push((w) => void w.set(fs.collection(col('accessLinks')).doc(docIdOf(x.id)), { ...x, restaurantId: id }))
+      for (const d of links.deletes) writes.push((w) => void w.delete(fs.collection(col('accessLinks')).doc(docIdOf(d))))
 
       // A new restaurant (bootstrap) can be big: plain batches, then the head doc last.
       if (!before) {

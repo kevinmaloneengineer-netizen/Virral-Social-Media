@@ -59,7 +59,7 @@ function signIn(platform: Platform): Promise<ConnectResult> {
       clearInterval(watch)
     }
     const onMessage = (e: MessageEvent) => {
-      if (e.origin !== location.origin || e.data?.type !== 'skipli:connect' || e.data.platform !== platform) return
+      if (e.data?.type !== 'skipli:connect' || e.data.platform !== platform) return
       done()
       const r = e.data as ConnectResult
       if (r.ok) resolve(r)
