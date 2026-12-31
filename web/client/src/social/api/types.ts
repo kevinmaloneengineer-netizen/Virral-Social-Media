@@ -120,6 +120,11 @@ export interface ConnectCandidate {
   connected: boolean
   /** Found by a real sign-in on the server (tokens kept there). Only the server sets this. */
   live?: boolean
+  /**
+   * Google Business Profile only: whether the location is verified on Google.
+   * Unverified locations cannot post; they are shown but not selectable.
+   */
+  verified?: boolean
 }
 
 // ── Library ───────────────────────────────────────────────────────────────

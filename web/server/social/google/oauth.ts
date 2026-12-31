@@ -22,6 +22,7 @@ export interface GoogleLocation {
   id: string
   title: string
   address: string
+  verified: boolean
 }
 
 const SCOPES = ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/business.manage']
@@ -98,7 +99,7 @@ export async function handleGoogleAuth(action: string, request: Request): Promis
       if (apiStatus === 'error') return fail('Couldn’t load your Business Profile locations. Please try again.')
       if (!locations.length) return fail(`No Business Profile locations were found for ${profile.email}. Sign in with the Google account that manages your restaurant’s profile.`)
       if (!token.refresh_token) return fail('Google didn’t allow offline access. Try again and allow everything Skipli asks for.')
-      const candidates = locations.map((l) => ({ id: `google:${l.id}`, platform: 'google' as const, name: l.title, handle: l.address || l.id, avatarUrl: profile.picture, followers: 0, live: true }))
+      const candidates = locations.map((l) => ({ id: `google:${l.id}`, platform: 'google' as const, name: l.title, handle: l.address || l.id, avatarUrl: profile.picture, followers: 0, live: true, verified: l.verified }))
       await withRestaurant(session.r, async (core) => {
         core.actAs(session.u)
         if (!canManageWorkspace((await core.session.get()).user)) throw new Error('forbidden')
@@ -125,9 +126,24 @@ async function listLocations(accessToken: string): Promise<{ apiStatus: 'ok' | '
       const res = await getJson(`https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?readMask=name,title,storefrontAddress&pageSize=100`, accessToken)
       for (const l of res.locations ?? []) {
         const addr = l.storefrontAddress
-        locations.push({ id: `${a.name}/${l.name}`, title: l.title ?? 'Untitled location', address: addr ? [...(addr.addressLines ?? []), addr.locality].filter(Boolean).join(', ') : '' })
+        locations.push({ id: `${a.name}/${l.name}`, title: l.title ?? 'Untitled location', address: addr ? [...(addr.addressLines ?? []), addr.locality].filter(Boolean).join(', ') : '', verified: false })
       }
     }
+
+    await Promise.all(
+      locations.map(async (loc) => {
+        try {
+          const locationSegment = loc.id.match(/(locations\/\d+)$/)?.[1]
+          if (!locationSegment) { loc.verified = false; return }
+          const vom = await getJson(`https://mybusinessverifications.googleapis.com/v1/${locationSegment}/VoiceOfMerchantState`, accessToken)
+          const needsAction = vom.verify != null || vom.waitForVoiceOfMerchant != null || vom.resolveOwnershipConflict != null || vom.complyWithGuidelines != null
+          loc.verified = vom.hasVoiceOfMerchant === true && !needsAction
+        } catch {
+          loc.verified = false
+        }
+      }),
+    )
+
     return { apiStatus: 'ok', locations }
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 0

@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCircle2, ExternalLink, Info, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, Check, CheckCircle2, ExternalLink, Info, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { useAccountActions } from '@social/api/hooks'
 import type { AuthorizeResult, Platform } from '@social/api/types'
 import { Button } from '@social/components/ui/Button'
@@ -68,7 +68,7 @@ export function ConnectChannelPage() {
     authorize.mutate(platform!, {
       onSuccess: (res) => {
         setAuth(res)
-        setPicked(res.candidates.filter((c) => !c.connected).slice(0, 1).map((c) => c.id))
+        setPicked(res.candidates.filter((c) => !c.connected && c.verified !== false).slice(0, 1).map((c) => c.id))
       },
       onError: (e) => toast.error(errorMessage(e)),
     })
@@ -183,14 +183,17 @@ export function ConnectChannelPage() {
           <ul className="mt-5 space-y-2">
             {candidates.map((c) => {
               const on = picked.includes(c.id)
+              const isUnverified = platform === 'google' && c.verified === false
+              const isDisabled = c.connected || isUnverified
               return (
                 <li key={c.id}>
                   <button
-                    disabled={c.connected}
+                    disabled={isDisabled}
                     onClick={() => setPicked(on ? picked.filter((x) => x !== c.id) : [...picked, c.id])}
                     className={clsx(
-                      'flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors disabled:cursor-default disabled:opacity-60',
-                      on ? 'border-brand-600 bg-brand-50/60' : 'border-line hover:border-line-strong',
+                      'flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors disabled:cursor-default',
+                      isUnverified ? 'border-line opacity-60' : on ? 'border-brand-600 bg-brand-50/60' : 'border-line hover:border-line-strong',
+                      c.connected && !isUnverified && 'opacity-60',
                     )}
                   >
                     {c.avatarUrl && <img src={c.avatarUrl} alt="" className="size-9 rounded-full" />}
@@ -199,8 +202,14 @@ export function ConnectChannelPage() {
                       <span className="block text-xs text-ink-subtle">
                         {c.connected ? 'Already connected' : c.followers ? `${compact(c.followers)} followers` : PLATFORM_RULES[platform].label}
                       </span>
+                      {isUnverified && (
+                        <span className="mt-1 flex items-center gap-1 text-xs text-warning-600">
+                          <AlertTriangle className="size-3 shrink-0" />
+                          This location is not verified. Please verify it before connecting.
+                        </span>
+                      )}
                     </span>
-                    <span className={clsx('flex size-5 items-center justify-center rounded border', on || c.connected ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong')}>
+                    <span className={clsx('flex size-5 shrink-0 items-center justify-center rounded border', on || c.connected ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong')}>
                       {(on || c.connected) && <Check className="size-3" strokeWidth={3} />}
                     </span>
                   </button>
