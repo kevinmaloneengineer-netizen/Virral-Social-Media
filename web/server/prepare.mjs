@@ -7,6 +7,7 @@ import { apifyReviewsEnabled, fetchReviewsApify } from "./sources/mapsApify.mjs"
 import { findVideos } from "./sources/tiktok.mjs";
 import { fetchInstagramPosts, fetchYelpReviews, socialEnabled } from "./sources/socialApify.mjs";
 import { complete, directEnabled, watchEnabled } from "./llm.mjs";
+import { inHub } from "./hubAi.mjs";
 import { watchReel } from "./watch.mjs";
 import { safeFetch } from "./safeFetch.mjs";
 import { reelLine, runScript, threadLine } from "./scanners.mjs";
@@ -576,7 +577,8 @@ export function createPreparer({ facebook, mock = false, clipsDir = null, clippe
     if (job.type === "dub") return dubPrompt(job, { setPhase, signal });
     if (job.type === "weather-post") return weatherPrompt(job, { setPhase, signal });
     if (job.type === "dish-riddle") return riddlePrompt(job, { setPhase, signal });
-    if (directEnabled() && !mock) {
+    // A hub business always collects here and writes through the hub (never the GoClaw agent).
+    if (directEnabled() && (!mock || inHub())) {
       const scanned = await scanDirect(job, { setPhase, signal });
       if (scanned) return scanned;
     }

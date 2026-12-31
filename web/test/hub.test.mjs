@@ -29,10 +29,23 @@ const MEMBERS = {
     { userId: "usr_owner", name: "Lan", email: "lan@example.com", role: "owner" },
     { userId: "usr_staff", name: "Minh", email: "minh@example.com", role: "staff" },
   ],
+  biz_perm: [
+    { userId: "usr_owner", name: "Lan", email: "lan@example.com", role: "owner" },
+    { userId: "usr_staff", name: "Minh", email: "minh@example.com", role: "staff" },
+    { userId: "usr_mgr", name: "Hoa", email: "hoa@example.com", role: "manager" },
+  ],
+  biz_tools: [
+    { userId: "usr_owner", name: "Lan", email: "lan@example.com", role: "owner" },
+    { userId: "usr_mgr", name: "Hoa", email: "hoa@example.com", role: "manager" },
+    { userId: "usr_staff", name: "Minh", email: "minh@example.com", role: "staff" },
+  ],
   biz_down: [{ userId: "usr_owner", name: "Lan", email: "lan@example.com", role: "owner" }],
   // A business the hub knows but hasn't sent yet.
   biz_late: [{ userId: "usr_owner", name: "Lan", email: "lan@example.com", role: "owner" }],
 };
+
+/** The owner's per-person permission in the fake hub, by `${businessId}|${userId}` (none: the field is left out). */
+const PERMISSIONS = {};
 
 /** Each business's profile in the fake hub (the hub owns name, time zone, phone, website, address). */
 const PROFILES = {};
@@ -73,7 +86,8 @@ async function fakeHub() {
     if (!members) return send(404, { code: "not_found" });
     const me = members.find((x) => x.userId === sub);
     if (!me) return send(403, { code: "not_member" });
-    if (!m[2]) return send(200, { business: { ...profileOf(m[1]), role: me.role } });
+    const permission = PERMISSIONS[`${m[1]}|${sub}`];
+    if (!m[2]) return send(200, { business: { ...profileOf(m[1]), role: me.role, ...(permission ? { permission } : {}) } });
     send(200, { members: members.map((x) => ({ ...x, joinedAt: "2026-12-01T00:00:00Z" })) });
   });
   server.listen(0, "127.0.0.1");
@@ -423,6 +437,164 @@ test("hub mode: tokens, members, roles and business boundaries", async () => {
     const own = await call("POST", "/api/social/rpc", { body: { method: "session.get", args: [] }, headers: { cookie } });
     assert.equal(own.status, 200);
     assert.equal(own.body.user.role, "owner");
+  } finally {
+    close();
+    hub.close();
+  }
+});
+
+test("hub mode: the owner's per-person permission: Social off is a 403, blocked tools kept, no permission allows all", async () => {
+  const hub = await fakeHub();
+  const { call, close } = await boot({ url: hub.url, secret: SECRET, origins: [ORIGIN] });
+  try {
+    await send(call, business({ businessId: "biz_perm" }));
+    const all = { inviteMembers: true, editBusiness: true, viewBilling: true, services: { website: true, social: true, messaging: true }, blockedTools: [] };
+    PERMISSIONS["biz_perm|usr_staff"] = { ...all, services: { ...all.services, social: false } };
+    PERMISSIONS["biz_perm|usr_mgr"] = { ...all, blockedTools: ["social.reels", "website.builder"] };
+
+    // Social off for this person: every request refused, AI included, and nothing reaches the hub's /ai/run.
+    const staff = await hub.token("usr_staff");
+    const off = await rpc(call, staff, "biz_perm", "posts.list");
+    assert.equal(off.status, 403);
+    assert.equal(off.body.code, "forbidden");
+    const ai = await call("POST", "/api/social/ai/captions", { body: { brief: "Noodle Friday" }, headers: { authorization: `Bearer ${staff}`, "x-business-id": "biz_perm" } });
+    assert.equal(ai.status, 403);
+    assert.equal(hub.aiCalls.length, 0);
+
+    // Social on with a blocked tool: still let in (no tool is reachable with a hub sign-in yet).
+    assert.equal((await rpc(call, await hub.token("usr_mgr"), "biz_perm", "posts.list")).status, 200);
+    // No permission from the hub (an older hub): everything allowed.
+    assert.equal((await rpc(call, await hub.token("usr_owner"), "biz_perm", "posts.list")).status, 200);
+  } finally {
+    close();
+    hub.close();
+  }
+});
+
+test("hub mode: tools run for the business, every model call through the hub, kept inside the business", async () => {
+  const hub = await fakeHub();
+  const { call, close } = await boot({ url: hub.url, secret: SECRET, origins: [ORIGIN] });
+  const as = (token, biz = "biz_tools") => ({ authorization: `Bearer ${token}`, "x-business-id": biz });
+  const waitDone = async (token, id) => {
+    for (let i = 0; i < 100; i++) {
+      const r = await call("GET", `/api/jobs/${id}`, { headers: as(token) });
+      if (!["queued", "running"].includes(r.body.job.status)) return r.body.job;
+      await new Promise((ok) => setTimeout(ok, 30));
+    }
+    throw new Error("job did not finish");
+  };
+  try {
+    await send(call, business({ businessId: "biz_tools" }));
+    await send(call, business({ businessId: "biz_b", name: "Other Shop", ownerUserId: "usr_other" }));
+    const owner = await hub.token("usr_owner");
+    hub.ai = () => [200, { type: "text", text: "Noodle Friday is here!", provider: "deepseek", model: "deepseek-flash", agent: null, creditsCharged: 1 }];
+
+    // A writing tool: one model call, to the hub, for this business and person, with the skill as the system message.
+    const made = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Noodle Friday", variants: 1 } }, headers: as(owner) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const job = await waitDone(owner, made.body.job.id);
+    assert.equal(job.status, "done", job.error);
+    assert.match(job.result, /Noodle Friday is here/);
+    assert.deepEqual(job.llm, { engine: "hub", calls: 1, credits: 1 });
+    assert.equal(job.credits, undefined, "no credits taken here");
+    assert.equal(hub.aiCalls.length, 1);
+    const sent = hub.aiCalls[0];
+    assert.equal(sent.body.businessId, "biz_tools");
+    assert.equal(sent.body.service, "social");
+    assert.equal(sent.body.output, "text");
+    assert.equal(sent.body.action, undefined, "no action yet: 1 credit a call");
+    assert.equal(sent.headers["x-user-id"], "usr_owner");
+    assert.ok(sent.headers["idempotency-key"]);
+    assert.deepEqual(sent.body.input.map((m) => m.role), ["system", "user"]);
+    assert.match(sent.body.input[1].content, /Noodle Friday/);
+
+    // Read in English: headings and labels of the result, title, steps and errors (with a code).
+    hub.ai = () => [200, { type: "text", text: "## Phương án 1: Noodle Friday\nBig bowls tonight.\n\n---\n**Ghi chú cho chủ quán:** post at 6pm", provider: "deepseek", model: "m", agent: null, creditsCharged: 1 }];
+    const viet = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Noodle Friday", variants: 1, uiLang: "en" } }, headers: as(owner) });
+    const englishRun = await waitDone(owner, viet.body.job.id);
+    assert.match(englishRun.result, /^## Option 1: Noodle Friday/m);
+    assert.match(englishRun.result, /\n---\n\*\*Notes for the owner:\*\* post at 6pm/);
+    assert.equal(englishRun.title, "Facebook post · Noodle Friday");
+    const viet2 = /[àáãăâđèéêìíĩòóõôơùúũưýạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+    for (const p of englishRun.phases ?? []) assert.doesNotMatch(p.text, viet2);
+    const listed = (await call("GET", "/api/jobs", { headers: as(owner) })).body.jobs;
+    for (const j of listed) assert.doesNotMatch(`${j.title} ${j.phase ?? ""} ${j.error ?? ""}`, viet2);
+    const bad = await call("POST", "/api/jobs", { body: { type: "write", input: {} }, headers: as(owner) });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, "invalid_input");
+    assert.doesNotMatch(bad.body.error, viet2);
+    // This app's own accounts still read their runs as stored.
+    hub.ai = () => [200, { type: "text", text: "Noodle Friday is here!", provider: "deepseek", model: "deepseek-flash", agent: null, creditsCharged: 1 }];
+
+    // Members of the business see its runs; another business and this app's own accounts don't.
+    const mgr = await hub.token("usr_mgr");
+    assert.equal((await call("GET", "/api/jobs", { headers: as(mgr) })).body.jobs.length, 2);
+    const other = await hub.token("usr_other");
+    assert.equal((await call("GET", `/api/jobs/${job.id}`, { headers: as(other, "biz_b") })).status, 404);
+    assert.equal((await call("GET", "/api/jobs", { headers: as(other, "biz_b") })).body.jobs.length, 0);
+    assert.equal((await call("GET", `/api/jobs/${job.id}`, { headers: as(owner, "biz_b") })).status, 403, "not a member of B");
+    await call("POST", "/api/setup", { body: { email: "boss@example.com", password: "admin-pass-1" } });
+    const cookie = (await call("POST", "/api/signup", { body: { email: "pho@shop.com", password: "password-1", name: "Shop" } })).cookie;
+    assert.equal((await call("GET", "/api/jobs", { headers: { cookie } })).body.jobs.length, 0);
+    assert.equal((await call("GET", `/api/jobs/${job.id}`, { headers: { cookie } })).status, 404);
+    // An earlier result of another business can't be pulled into a run.
+    const pulled = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "x", referenceJobId: job.id } }, headers: as(other, "biz_b") });
+    assert.equal(pulled.status, 400);
+
+    // Only the tool routes take a hub token: billing and the rest stay closed.
+    assert.equal((await call("GET", "/api/billing", { headers: as(owner) })).status, 401);
+    assert.equal((await call("POST", "/api/billing/checkout", { body: { pack: "p100" }, headers: as(owner) })).status, 401);
+    assert.equal((await call("GET", "/api/library", { headers: as(owner) })).status, 401);
+    // CORS for the hub's front end on the tool routes, DELETE included.
+    const pre = await call("OPTIONS", "/api/jobs", { headers: { origin: ORIGIN, "access-control-request-method": "POST" } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers.get("access-control-allow-methods"), /DELETE/);
+
+    // Out of credits in the hub: the run fails with a clear message, nothing is taken here.
+    hub.ai = () => [402, { code: "insufficient_credits", needed: 1, balance: -2 }];
+    const broke = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Pho week", variants: 1 } }, headers: as(owner) });
+    const failed = await waitDone(owner, broke.body.job.id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.error, "This business is out of credits. Add credits in Virral, then try again.");
+    // Busy (503) is tried again with the same key, so a retry is never charged twice.
+    let tries = 0;
+    hub.ai = () => (++tries < 2 ? [503, { code: "ai_unavailable" }] : [200, { type: "text", text: "Back again", provider: "groq", model: "m", agent: null, creditsCharged: 1 }]);
+    const before = hub.aiCalls.length;
+    const busy = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Bun bo", variants: 1 } }, headers: as(owner) });
+    assert.equal((await waitDone(owner, busy.body.job.id)).status, "done");
+    const keys = hub.aiCalls.slice(before).map((c) => c.headers["idempotency-key"]);
+    assert.equal(keys.length, 2);
+    assert.equal(keys[0], keys[1]);
+
+    // Too many calls (429): waited out for retryAfter seconds, then the same call again with the same key.
+    let rated = 0;
+    hub.ai = () => (++rated < 2 ? [429, { code: "rate_limited", retryAfter: 1 }] : [200, { type: "text", text: "After the wait", provider: "deepseek", model: "m", agent: null, creditsCharged: 1 }]);
+    const mark = hub.aiCalls.length;
+    const waited = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Pho rush", variants: 1 } }, headers: as(owner) });
+    const afterWait = await waitDone(owner, waited.body.job.id);
+    assert.equal(afterWait.status, "done", afterWait.error);
+    assert.match(afterWait.result, /After the wait/);
+    const rateKeys = hub.aiCalls.slice(mark).map((c) => c.headers["idempotency-key"]);
+    assert.equal(rateKeys.length, 2);
+    assert.equal(rateKeys[0], rateKeys[1]);
+
+    // A tool the owner blocked for this person: 403 before anything runs; other tools still open.
+    PERMISSIONS["biz_tools|usr_staff"] = { services: { social: true }, blockedTools: ["social.write", "social.reels"] };
+    const staff = await hub.token("usr_staff");
+    const blocked = await call("POST", "/api/jobs", { body: { type: "write", input: { topic: "Nope" } }, headers: as(staff) });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, "tool_blocked");
+    assert.equal((await call("POST", "/api/jobs", { body: { type: "fb-reels", input: { url: "https://www.facebook.com/reel/123" } }, headers: as(staff) })).status, 403, "fb-reels is the hub's 'reels'");
+    assert.equal((await call("GET", "/api/jobs", { headers: as(staff) })).status, 200);
+
+    // Photos for the tools upload with the hub token.
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const up = await call("POST", "/api/uploads", { body: { dataUrl: png }, headers: as(owner) });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    assert.equal((await call("POST", "/api/uploads", { body: { dataUrl: png } })).status, 401, "no token, no cookie");
+
+    // A member can delete the business's run.
+    assert.equal((await call("DELETE", `/api/jobs/${job.id}`, { headers: as(owner) })).status, 200);
   } finally {
     close();
     hub.close();

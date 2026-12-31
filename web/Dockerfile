@@ -24,6 +24,8 @@ COPY web/server ./server
 COPY web/shared ./shared
 # Skipli Social's server runs the same app logic as its pages (server/social/host.mjs loads it as TypeScript).
 COPY web/client/src/social ./client/src/social
+# The English dictionary: Virral hub runs are read in English (server/english.mjs).
+COPY web/client/src/lib/i18n.js web/client/src/lib/i18n-en.js ./client/src/lib/
 COPY skills /skills
 COPY --from=build /app/client/dist ./client/dist
 # videos + uploads (mount a volume here to keep them)

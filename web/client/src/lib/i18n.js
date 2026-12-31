@@ -185,6 +185,12 @@ function translateTree(root) {
   }
 }
 
+/** The dictionary without a page: the server uses it for Virral hub runs (server/english.mjs). */
+export function useDictionary(dict) {
+  EN = dict.EN;
+  patterns = compile(dict.EN_PATTERNS);
+}
+
 /** Call once at start-up: translates the page now and whatever renders later. */
 export async function startTranslator() {
   if (getLang() !== "en") {

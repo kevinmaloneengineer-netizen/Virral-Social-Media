@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runScript } from "./scanners.mjs";
 import { downloadVideo } from "./sources/tiktok.mjs";
+import { HubAiError, hubRun, inHub } from "./hubAi.mjs";
 
 const GEMINI_MODELS = (process.env.GEMINI_VIDEO_MODELS ?? "gemini-3.8-flash,gemini-flash-latest,gemini-3.5-flash").split(",");
 const MAX_INLINE = 18 * 1024 * 1024; // Gemini inline request limit is 20 MB (base64 grows ~33%: keep the file well under)
@@ -35,6 +36,7 @@ function run(cmd, args, { signal, timeoutMs = 120_000 } = {}) {
 
 /** Gemini: inline video, key in the URL (the newer "AQ." keys are rejected in the header). Retries: the free tier often answers 503/404 under load. */
 async function geminiWatch(file, signal) {
+  if (inHub()) return watchViaHub(file, signal);
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
   const body = JSON.stringify({
@@ -61,6 +63,21 @@ async function geminiWatch(file, signal) {
     await new Promise((r) => setTimeout(r, 3000));
   }
   return null;
+}
+
+/** A hub business's reel: one video call through the hub's /ai/jobs (MP4, at most 14 MB). */
+const HUB_MAX_VIDEO = 14_000_000; // the hub takes 18,700,000 base64 characters
+async function watchViaHub(file, signal) {
+  if ((await stat(file)).size > HUB_MAX_VIDEO) return null;
+  try {
+    const data = (await readFile(file)).toString("base64");
+    const out = await hubRun({ input: [{ role: "user", content: ASK, video: { mimeType: "video/mp4", data } }], long: true, signal, label: "reel" });
+    return out.text || null;
+  } catch (e) {
+    if (e instanceof HubAiError && e.status !== 503 && e.status !== 400 && e.status !== 413) throw e; // busy or too big: skip this one file
+    if (signal?.aborted) throw e;
+    return null;
+  }
 }
 
 /** Groq Whisper (free): speech to text for the audio track. */

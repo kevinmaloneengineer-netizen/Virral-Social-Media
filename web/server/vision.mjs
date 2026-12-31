@@ -4,6 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { HubAiError, hubRun, inHub } from "./hubAi.mjs";
 
 const MODELS = (process.env.GEMINI_IMAGE_MODELS ?? "gemini-flash-latest,gemini-3.8-flash").split(",");
 const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL ?? "qwen/qwen3.8-27b";
@@ -13,6 +14,7 @@ export const ASK = "Mô tả bằng tiếng Việt, tối đa 60 chữ, chỉ nh
 
 /** @returns {Promise<string|null>} null when there is no key or no model answers */
 export async function describePhoto(file, { fetchFn = fetch, signal } = {}) {
+  if (inHub()) return describeViaHub(file, signal);
   const key = process.env.GEMINI_API_KEY;
   const mime = MIME[path.extname(file).toLowerCase()];
   if ((!key && !process.env.GROQ_API_KEY) || !mime) return null;
@@ -38,6 +40,24 @@ export async function describePhoto(file, { fetchFn = fetch, signal } = {}) {
     }
   }
   return groqVision({ mime, data, ask: ASK, maxTokens: 800 }, { fetchFn, signal });
+}
+
+/** A hub business's photo: one image call to the hub (JPEG, PNG or WebP, at most 3 MB). */
+const HUB_MAX_IMAGE = 3_000_000; // the hub takes 4,000,000 base64 characters
+async function describeViaHub(file, signal) {
+  const mime = MIME[path.extname(file).toLowerCase()];
+  if (!mime) return null;
+  const bytes = await readFile(file);
+  if (bytes.length > HUB_MAX_IMAGE) return null; // too big for the hub: the tool goes on without a description
+  try {
+    const out = await hubRun({ input: [{ role: "user", content: ASK, images: [{ mimeType: mime, data: bytes.toString("base64") }] }], signal, label: "photo" });
+    return out.text || null;
+  } catch (e) {
+    // No credits, not allowed or too many calls stop the run; a busy hub only costs the description.
+    if (e instanceof HubAiError && e.status !== 503 && e.status !== 400 && e.status !== 413) throw e; // busy or too big: skip this one file
+    if (signal?.aborted) throw e;
+    return null;
+  }
 }
 
 // "Chụp menu giấy": Gemini reads a photo of a printed menu or price board into the menu tool's own text

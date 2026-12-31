@@ -56,6 +56,7 @@ import { draftOf, handoffUrl, recentIdeas } from "./virral.mjs";
 import { runNews } from "./news.mjs";
 import { batchOf, signBatch, checkBatch } from "./socialBatch.mjs";
 import { createHubAuth, hubCors, readBusiness, HubAuthError } from "./hubAuth.mjs";
+import { englishError, englishJob } from "./english.mjs";
 
 const CLIENT_DIST = path.join(WEB_ROOT, "client", "dist");
 const LIBRARY_KINDS = new Set(["template", "saved"]);
@@ -63,11 +64,19 @@ const LIBRARY_KINDS = new Set(["template", "saved"]);
 const vnDay = (iso) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
   }
 }
+
+/**
+ * The hub's tool ids (its Access screen, `permission.blockedTools` as "social.<id>") for this app's job
+ * types; a type not listed has the same id (e.g. "plan" and "inbox" are social.plan and social.inbox).
+ */
+const HUB_TOOL_ID = { "fb-reels": "reels", review: "reviews", "video-restyle": "video", "menu-scan": "menu" };
+export const hubToolId = (type) => HUB_TOOL_ID[type] ?? type;
 
 const SESSION_COOKIE = "skipli_session";
 // Shared results (/s/<token>): the viewer has no account; this cookie (path /media) lets the result's
@@ -252,8 +261,9 @@ export async function createApp(config, adapter) {
     setInterval(stale, 3600_000).unref();
   }
   /** Is this record the signed-in customer's? (always true without accounts) */
-  const own = (req, item) => !accounts || accounts.ownerId(item) === req.user?.id;
-  const userId = (req) => (accounts ? req.user?.id ?? null : undefined);
+  // A Virral hub business (req.hub) owns its runs by its businessId; this app's own accounts never see them.
+  const own = (req, item) => (req.hub ? !!item?.hub && item.userId === req.hub.businessId : !item?.hub && (!accounts || accounts.ownerId(item) === req.user?.id));
+  const userId = (req) => (req.hub ? req.hub.businessId : accounts ? req.user?.id ?? null : undefined);
   const goclaw = createGoclawClient(config.goclaw);
   const facebook = createFacebookSource(config.facebook);
   // Tests build a config without `video`: keep their files out of the repo.
@@ -356,7 +366,7 @@ export async function createApp(config, adapter) {
   }
 
   const prepareJob = createPreparer({ facebook, mock: goclaw.mock, clipsDir, clipper, uploadsDir: path.join(videoRoot, "uploads") });
-  const runner = createJobRunner({ store, goclaw, agents: config.agents, ...config.jobs,
+  const runner = createJobRunner({ store, goclaw, agents: config.agents, ...config.jobs, hub: config.hub ?? null,
     // A photo fix runs on this server only (no model); its files go to storage like a video's.
     prepare: async (job, ctx) => {
       if (job.type === "photo-fix") return { done: await publishAfter(job, await video.fixPhoto(job, ctx)) };
@@ -418,7 +428,7 @@ export async function createApp(config, adapter) {
           if (job.input?.uiLang === "en") spec.input = { ...spec.input, uiLang: "en" };
           const owner = job.userId ? store.getUser(job.userId) : null;
           const credits = await billingCall(() => billing.charge(owner, def.type));
-          const child = await runner.submit({ type: def.type, ...spec, userId: job.userId, credits });
+          const child = await runner.submit({ type: def.type, ...spec, userId: job.userId, credits, hub: job.hub ?? null });
           Object.assign(st, { jobId: child.id, status: child.status, credits: credits ?? 0 });
           await save();
         } catch (e) {
@@ -449,7 +459,8 @@ export async function createApp(config, adapter) {
     return { result: `Xong ${ok}/${steps.length} bước.`, fields: { steps: steps.map((s) => ({ ...s })) } };
   }
 
-  async function jobSpec(type, input = {}) {
+  /** req: who is asking, so a template or an earlier result of someone else can't be pulled into their run. */
+  async function jobSpec(type, input = {}, req = null) {
     await ensureUploads(input);
     if (type === "combo") {
       try {
@@ -459,9 +470,12 @@ export async function createApp(config, adapter) {
         throw e;
       }
     }
+    const mine = (item) => (item && (!req || own(req, item)) ? item : undefined);
+    const shared = (item) => (item?.kind === "template" && !item.userId ? item : undefined);
     const refs = {
-      template: input.templateId ? store.getItem(input.templateId) : undefined,
-      refJob: input.referenceJobId ? await store.getJob(String(input.referenceJobId)) : undefined,
+      // A shared template (no owner, see sharedTemplate) is for everyone; any other only for its owner.
+      template: input.templateId ? (shared(store.getItem(input.templateId)) ?? mine(store.getItem(input.templateId))) : undefined,
+      refJob: input.referenceJobId ? mine(await store.getJob(String(input.referenceJobId))) : undefined,
       hasUpload: video.hasUpload,
     };
     try {
@@ -995,21 +1009,32 @@ export async function createApp(config, adapter) {
     const { type } = req.query;
     const limit = Math.min(200, Number(req.query.limit) || 50);
     const jobs = store.listJobs().filter((j) => own(req, j) && (!type || j.type === type)).slice(0, limit);
-    res.json({ jobs: jobs.map((j) => listItem(j, runner)), credits: billing.creditsOf(req.user) });
+    res.json({ jobs: jobs.map((j) => forHub(req, listItem(j, runner))), credits: billing.creditsOf(req.user) });
   });
 
   /** Take the run's credits (customers on credits), then queue it; credits come back if queuing fails. */
   async function submitPaid(req, type, spec) {
-    const credits = await billingCall(() => billing.charge(req.user, type));
+    // A hub business pays in the hub, per model call (server/hubAi.mjs): nothing is taken here.
+    const credits = req.hub ? null : await billingCall(() => billing.charge(req.user, type));
     try {
-      return await runner.submit({ type, ...spec, userId: userId(req), credits });
+      return await runner.submit({ type, ...spec, userId: userId(req), credits, hub: req.hub ? { businessId: req.hub.businessId, userId: req.hub.userId } : null });
     } catch (e) {
       await billing.giveBack(req.user, credits);
       throw e;
     }
   }
+  /** A Virral hub business reads its runs in English (server/english.mjs); everyone else as stored. */
+  const forHub = (req, job) => (req.hub ? englishJob(job) : job);
+
+  /** The owner blocked this tool for this person in the hub (a combo: any of its steps). */
+  function toolAllowed(req, type, input) {
+    if (!req.hub) return;
+    const types = type === "combo" ? (RECIPES[input?.recipe]?.steps ?? []).map((s) => s.type) : [type];
+    if (types.some((t) => req.hub.blockedTools?.includes(hubToolId(t)))) throw new HttpError(403, "The owner hasn’t given you access to this tool. Ask them in Virral.", "tool_blocked");
+  }
   const enoughCredits = (req, type, input) =>
     billingCall(async () => {
+      if (req.hub) return toolAllowed(req, type, input); // credits are checked by the hub on each model call
       // A combo needs, up front, what all its steps will take.
       if (type === "combo" && billing.metered(req.user)) {
         const need = comboCost(input?.recipe, billing.costOf);
@@ -1050,10 +1075,10 @@ export async function createApp(config, adapter) {
     const release = heavyGate(req, type);
     try {
       await enoughCredits(req, type, input);
-      const spec = await jobSpec(type, input);
+      const spec = await jobSpec(type, input, req);
       if (input?.uiLang === "en") spec.input = { ...spec.input, uiLang: "en" }; // English interface: English reports
       const job = await submitPaid(req, type, spec);
-      res.status(201).json({ job: summary(job, runner) });
+      res.status(201).json({ job: forHub(req, summary(job, runner)) });
     } finally {
       release(); // stored now (or refused): the job list counts it from here
     }
@@ -1061,7 +1086,7 @@ export async function createApp(config, adapter) {
 
   api.get("/jobs/:id", async (req, res) => {
     const job = await loadJob(req);
-    res.json({ job: { ...job, queuePosition: runner.position(job.id) } });
+    res.json({ job: forHub(req, { ...job, queuePosition: runner.position(job.id) }) });
   });
 
   /** Virral §5: the post draft Skipli Social opens from "Turn into post" (?idea=n picks one post or idea). */
@@ -1144,10 +1169,10 @@ export async function createApp(config, adapter) {
     const release = heavyGate(req, job.type);
     try {
       await enoughCredits(req, job.type, job.input);
-      const spec = await jobSpec(job.type, job.input);
+      const spec = await jobSpec(job.type, job.input, req);
       if (job.input?.uiLang === "en") spec.input = { ...spec.input, uiLang: "en" };
       const fresh = await submitPaid(req, job.type, spec);
-      res.status(201).json({ job: summary(fresh, runner) });
+      res.status(201).json({ job: forHub(req, summary(fresh, runner)) });
     } finally {
       release();
     }
@@ -1619,7 +1644,10 @@ export async function createApp(config, adapter) {
       errors.record({ source: "server", message: err.message, stack: err.stack, path: `${req.method} ${req.baseUrl}${req.path}`, userId: req.user?.id });
     }
     const message = { 413: "Dữ liệu gửi lên quá lớn", 400: "JSON không hợp lệ" }[status];
-    res.status(status).set("Cache-Control", "no-store").json({ error: err instanceof HttpError ? err.message : message ?? "Lỗi máy chủ" });
+    const text = err instanceof HttpError ? err.message : message ?? "Lỗi máy chủ";
+    // A hub business reads English, with a code for every refusal.
+    const code = err instanceof HttpError && err.code ? err.code : req.hub ? { 400: "invalid_input", 404: "not_found", 409: "conflict", 413: "too_large", 429: "too_many_runs" }[status] ?? "server_error" : null;
+    res.status(status).set("Cache-Control", "no-store").json({ error: req.hub ? englishError(status, text) : text, ...(code ? { code } : {}) });
   });
 
   const app = express();
@@ -1671,14 +1699,44 @@ export async function createApp(config, adapter) {
       }
       await social.hubApi(req, res, next, who);
     });
+    // The tools (Content's jobs) for a hub business: only the routes they need take a hub token. The
+    // person becomes the business (req.user.id = businessId), so its members share its runs and files;
+    // this app's billing never sees them (no `credits` on that user: not metered).
+    const TOOL_ROUTES = [
+      ["GET", /^\/api\/jobs$/],
+      ["POST", /^\/api\/jobs$/],
+      ["GET", /^\/api\/jobs\/[\w-]+$/],
+      ["DELETE", /^\/api\/jobs\/[\w-]+$/],
+      ["POST", /^\/api\/jobs\/[\w-]+\/(cancel|retry)$/],
+      ["POST", /^\/api\/uploads(\/video|\/audio)?$/],
+      ["GET", /^\/media\/(images|videos)\/[\w.-]+$/],
+    ];
+    const toolCors = hubCors(config.hub.origins);
+    app.use(async (req, res, next) => {
+      if (!TOOL_ROUTES.some(([m, re]) => (req.method === m || req.method === "OPTIONS") && re.test(req.path))) return next();
+      if (req.method === "OPTIONS") return toolCors(req, res, next);
+      if (!/^Bearer\s/i.test(req.headers.authorization ?? "")) return next();
+      let who;
+      try {
+        who = await hub.identify(req);
+      } catch (e) {
+        res.set("Cache-Control", "no-store");
+        if (e instanceof HubAuthError) return toolCors(req, res, () => res.status(e.status).json({ error: e.message, code: e.code }));
+        return next(e);
+      }
+      req.hub = who;
+      req.hubUser = { id: who.businessId, role: "member", name: who.name || "Team member", email: "" };
+      toolCors(req, res, next);
+    });
   }
-  app.use(gate.middleware);
+  // A hub business on a tool route is already signed in above; everyone else goes through this app's sign-in.
+  app.use((req, res, next) => (req.hubUser ? ((req.user = req.hubUser), next()) : gate.middleware(req, res, next)));
   /** A file of a shared result: its own, or one it shows from another run (a restyle keeps the first run's photos). */
   const sharedMedia = (req, jobId, file) => (req.sharedJobs ?? []).some((j) => j.id === jobId || JSON.stringify(j).includes(file));
   /** The owner (or, without accounts, anyone signed in) sees a run's files; a share-link viewer only that result's. */
   const canSee = async (req, jobId, file) => {
-    const signed = accounts ? !!req.user : gate.signedIn?.(req) ?? true;
-    if (signed && (!accounts || own(req, store.cachedJob(jobId) ?? (await store.getJob(jobId))))) return true;
+    const signed = req.hub ? true : accounts ? !!req.user : gate.signedIn?.(req) ?? true;
+    if (signed && ((!accounts && !req.hub) || own(req, store.cachedJob(jobId) ?? (await store.getJob(jobId))))) return true;
     return sharedMedia(req, jobId, file);
   };
   app.get("/media/videos/:file", async (req, res) => {

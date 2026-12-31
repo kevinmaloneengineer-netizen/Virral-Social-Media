@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { directEnabled, runSkill } from "./llm.mjs";
 import { directSkill, OWNER_NOTES_EN, OWNER_NOTES_VI } from "./prompts.mjs";
+import { hubScope, inHub, newScope } from "./hubAi.mjs";
 
 export const ACTIVE = new Set(["queued", "running"]);
 
@@ -34,7 +35,7 @@ function englishInterface(prompt, report) {
 const SCAN_TYPES = new Set(["fb-reels", "threads", "tiktok", "maps", "yelp", "instagram", "fanpage", "compare", "clone", "campaign", "watch", "nearby", "review-compare", "trends", "news"]);
 export const laneOf = (job) => (job.type === "image" || job.type === "video" ? "gpu" : SCAN_TYPES.has(job.type) ? "scan" : "light");
 
-export function createJobRunner({ store, goclaw, agents, concurrency, lanes = null, timeoutMs, prepare = async (job) => ({ prompt: job.prompt }), finish = async () => null, onEnd = async () => {}, log = console }) {
+export function createJobRunner({ store, goclaw, agents, concurrency, lanes = null, timeoutMs, hub = null, prepare = async (job) => ({ prompt: job.prompt }), finish = async () => null, onEnd = async () => {}, log = console }) {
   const queue = [];
   const running = new Map(); // id -> AbortController
   let stopping = false; // shutting down: no new job starts
@@ -86,7 +87,20 @@ export function createJobRunner({ store, goclaw, agents, concurrency, lanes = nu
     }
   }
 
+  /**
+   * A Virral hub business's run: every model call inside goes through the hub (server/hubAi.mjs), which
+   * charges its credits. Without hub settings it can't run at all (never on this server's keys).
+   */
   async function execute(job) {
+    if (!job.hub) return work(job);
+    if (!hub) {
+      await store.updateJob(job.id, { status: "failed", error: "Virral AI isn’t connected on this server. Please try again later.", finishedAt: new Date().toISOString() });
+      return ended(job.id);
+    }
+    return hubScope.run(newScope(hub, job), () => work(job));
+  }
+
+  async function work(job) {
     const ctrl = new AbortController();
     running.set(job.id, ctrl);
     await store.updateJob(job.id, { status: "running", startedAt: new Date().toISOString(), phase: null });
@@ -117,18 +131,24 @@ export function createJobRunner({ store, goclaw, agents, concurrency, lanes = nu
       // Jobs that need no tools run straight on the model when a key is set (much cheaper than an agent run).
       // Scan jobs whose data the server collected itself (prepare → direct) also skip the agent.
       const skill = direct?.skill ?? directSkill(job);
+      const scope = inHub();
+      // A hub business never goes to GoClaw: a tool that would need the agent isn't open to it.
+      if (scope && !skill) throw new Error("This tool isn’t available in Virral yet.");
       const { content, usage, meta } =
-        skill && directEnabled() && !goclaw.mock
+        skill && directEnabled() && (!goclaw.mock || scope)
           ? await runSkill({ skill, from: direct?.from, prompt, signal: ctrl.signal, lang: job.input?.uiLang === "en" || job.input?.lang === "en" ? "en" : "vi", englishUi: job.input?.uiLang === "en" && job.type !== "dub" })
           : await goclaw.run({ agent: agents[job.agent], kind: job.type, prompt, timeoutMs, signal: ctrl.signal });
       const extra = await finish(job, content, { setPhase, signal: ctrl.signal });
       // llm: which engine answered and how many model calls it took (rate limits show up as tries > 1).
-      const llm = meta ? { engine: "groq", ...meta } : { engine: "goclaw" };
+      const llm = scope ? { engine: "hub" } : meta ? { engine: "groq", ...meta } : { engine: "goclaw" };
+      if (scope) Object.assign(llm, { calls: scope.calls, credits: scope.credits });
       await store.updateJob(job.id, { status: "done", result: extra?.result ?? content, usage, llm, ...extra?.fields, phase: null, finishedAt: new Date().toISOString() });
     } catch (e) {
       const canceled = ctrl.signal.aborted;
       if (!canceled) log.error(`job ${job.id} failed:`, e.message);
+      const scope = inHub();
       await store.updateJob(job.id, {
+        ...(scope ? { llm: { engine: "hub", calls: scope.calls, credits: scope.credits } } : {}),
         status: canceled ? "canceled" : "failed",
         error: canceled ? null : e.message,
         phase: null,
@@ -153,11 +173,12 @@ export function createJobRunner({ store, goclaw, agents, concurrency, lanes = nu
     },
 
     /** extra: fields the job starts with (e.g. a restyle's slides, draft and renderOnly). */
-    async submit({ type, agent, direct = null, title, input, prompt, userId, credits = null, extra = {} }) {
+    async submit({ type, agent, direct = null, title, input, prompt, userId, credits = null, hub: forHub = null, extra = {} }) {
       const job = {
         ...extra,
         id: randomUUID(),
         ...(userId ? { userId } : {}), // owner, with customer accounts on
+        ...(forHub ? { hub: { businessId: forHub.businessId, userId: forHub.userId } } : {}), // a Virral hub business: its model calls go through the hub
         ...(credits ? { credits } : {}), // credits this run took (given back if it fails)
         type,
         agent,

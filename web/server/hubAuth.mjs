@@ -93,14 +93,14 @@ export function createHubAuth(hub, { fetchFn = fetch, now = Date.now } = {}) {
     const member = Array.isArray(list?.members) ? list.members.find((m) => m?.userId === userId) : null;
     if (!member) throw new HubAuthError(403, "not_member", "You’re not a member of this business.");
     const role = ["owner", "manager", "staff"].includes(member.role) ? member.role : "staff";
-    const entry = { role, name: typeof member.name === "string" ? member.name.slice(0, 80) : "", profile: profileOf(one?.business) };
+    const entry = { role, name: typeof member.name === "string" ? member.name.slice(0, 80) : "", profile: profileOf(one?.business), ...permissionOf(one?.business?.permission) };
     if (cache.size > 5000) cache.clear();
     cache.set(key, { at: now(), member: entry });
     return entry;
   }
 
   /**
-   * Who is calling and for which business: { userId, businessId, role, name, profile }.
+   * Who is calling and for which business: { userId, businessId, role, name, profile, social, blockedTools }.
    * @param {{ headers: Record<string, string | string[] | undefined> }} req
    */
   async function identify(req) {
@@ -109,6 +109,8 @@ export function createHubAuth(hub, { fetchFn = fetch, now = Date.now } = {}) {
     const businessId = String(req.headers["x-business-id"] ?? "").trim();
     if (!BUSINESS_ID.test(businessId)) throw new HubAuthError(400, "invalid_request", "Choose a business first.");
     const member = await memberOf(authorization, userId, businessId);
+    // The owner turned Social off for this person (the hub's per-person permission).
+    if (!member.social) throw new HubAuthError(403, "forbidden", "You don’t have access to AI Social Media in this business. Ask the owner.");
     return { userId, businessId, ...member };
   }
 
@@ -128,13 +130,28 @@ export function hubCors(origins) {
       res.set({
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Business-Id",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
         "Access-Control-Max-Age": "600",
       });
     }
     res.vary("Origin");
     if (req.method === "OPTIONS") return res.status(origin && allowed.has(origin) ? 204 : 403).end();
     next();
+  };
+}
+
+/**
+ * What the owner lets this person use (the hub's `business.permission`): `social` false refuses every
+ * request; `blockedTools` holds Social's tool ids from "social.<tool>" entries (e.g. "reels"). A hub that
+ * sends no permission (an older hub) allows everything. blockedTools is kept for the tools: none of them
+ * is reachable with a hub sign-in yet, so nothing checks it today.
+ */
+function permissionOf(p) {
+  if (!p || typeof p !== "object") return { social: true, blockedTools: [] };
+  const blocked = Array.isArray(p.blockedTools) ? p.blockedTools : [];
+  return {
+    social: p.services?.social !== false,
+    blockedTools: blocked.filter((t) => typeof t === "string" && t.startsWith("social.")).map((t) => t.slice(7)).slice(0, 200),
   };
 }
 

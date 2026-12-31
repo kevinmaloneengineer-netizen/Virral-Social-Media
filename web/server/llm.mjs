@@ -7,6 +7,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WEB_ROOT } from "./config.mjs";
+import { HUB_MAX_CHARS, hubInput, hubRun, inHub } from "./hubAi.mjs";
 
 const GROQ_MODELS = (process.env.ASSISTANT_MODELS ?? "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b").split(",");
 const TPM = Number(process.env.LLM_TOKENS_PER_MINUTE) || 8000;
@@ -17,12 +18,12 @@ export const SKILLS_DIR = process.env.SKILLS_DIR ?? path.resolve(WEB_ROOT, "../s
 const deepseekKey = () => process.env.DEEPSEEK_API_KEY?.trim() || undefined;
 const groqKey = () => process.env.GROQ_API_KEY?.trim() || undefined;
 
-/** A text model can be called directly (no GoClaw agent). */
-export const directEnabled = () => !!(deepseekKey() || groqKey());
-/** Videos can be watched (Gemini) and their audio transcribed (Groq Whisper): unchanged by DeepSeek. */
-export const watchEnabled = () => !!groqKey();
-/** How many tokens one request may send: DeepSeek's room when it answers first, Groq's minute cap otherwise. */
-export const inputBudget = () => (deepseekKey() ? DEEPSEEK_BUDGET : TPM);
+/** A text model can be called directly (no GoClaw agent). A hub business always can: through the hub. */
+export const directEnabled = () => !!inHub() || !!(deepseekKey() || groqKey());
+/** Videos can be watched (Gemini) and their audio transcribed (Groq Whisper): unchanged by DeepSeek. A hub business's go to the hub. */
+export const watchEnabled = () => !!inHub() || !!groqKey();
+/** How many tokens one request may send: the hub's 200,000 characters, DeepSeek's room when it answers first, Groq's minute cap otherwise. */
+export const inputBudget = () => (inHub() ? Math.floor(HUB_MAX_CHARS / 2.5) - 2000 : deepseekKey() ? DEEPSEEK_BUDGET : TPM);
 
 /** Rough token count for Vietnamese text (it tokenizes at ~2.5 characters per token). */
 export const estimateTokens = (text) => Math.ceil(text.length / 2.5);
@@ -55,6 +56,11 @@ async function chat(base, key, model, body, { signal, maxTokens, timeoutMs }) {
  * @returns the assistant message ({ content, tool_calls? })
  */
 export async function complete(body, { signal, maxTokens = 1200, timeoutMs = 90_000, waitMs = 15_000 } = {}) {
+  // A hub business: the hub's /ai/run (it charges the credits), never this server's keys.
+  if (inHub()) {
+    const out = await hubRun({ input: hubInput(body.messages), output: body.response_format?.type === "json_object" ? "json" : "text", signal, label: "text" });
+    return { role: "assistant", content: out.text, usage: null, meta: { provider: "hub", model: out.model, tries: 1, waited: false } };
+  }
   let lastError;
   let tries = 0;
   const ds = deepseekKey();
